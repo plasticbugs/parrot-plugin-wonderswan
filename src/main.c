@@ -65,13 +65,17 @@ static bool page_turn(void) {
     return true;
 }
 
-static void loading(uint32_t permille) {
+// (called between sectors: it does something when there's a list to make, or a millisecond has gone)
+static void reading(uint32_t permille) {
     static uint32_t last;
-    page_bar(12, permille);
-    // (between sectors: only when there's a list to make, or a millisecond has gone)
+    (void)permille;
     if (time_us_32() - last < 1000 && pending && cvf_waiting()) return;
     last = time_us_32();
     page_turn();
+}
+static void loading(uint32_t permille) {
+    page_bar(12, permille);
+    reading(permille);
 }
 
 static void __attribute__((noreturn)) stop(const char *what, const char *more) {
@@ -142,8 +146,7 @@ static void options_page(void) {
         if (went & 0x100) open = false;
         const bool fire = went & (CVIN_FIRE_L | CVIN_FIRE_R);
         const int turn = went & CVIN_LEFT ? -1 : went & CVIN_RIGHT || fire ? 1 : 0;
-        if (went) said = "";
-        color = PAGE_TEXT;
+        if (went) said = "", color = PAGE_TEXT;
         if (at == M_SOUND && turn) {
             opts ^= OPT_TONES;
             game_sound(!(opts & OPT_TONES));
@@ -208,9 +211,9 @@ static void start(void) {
     has_save = ram || eep;
     // a copy of the RAM while it's written to the card, when there's room for one
     uint8_t *const spare = !far_ && left >= sizeof near_ram ? rom + g.room : NULL;
-    if (!card_save_open(g.crc, spare, &save_why)) has_save = true;
+    if (!card_save_open(g.crc, spare, reading, &save_why)) has_save = true;
     ws_reset();
-    card_unit_open();
+    card_unit_open(reading);
     options_now();
     if (!(opts & OPT_SET)) opts = first_options();
     cvf_on_exit(card_flush);
@@ -278,8 +281,9 @@ int main(void) {
             second = time_us_32();
             pps = (game_stats.drawn - drew + 2) / 4;
             drew = game_stats.drawn;
-            static char note[33];
+            static char note[48];
             snprintf(note, sizeof note, "WonderSwan %lu/s, %lu late", (unsigned long)pps, (unsigned long)arc_late(&late, cvf_frames(), cvf_waiting()));
+            note[32] = 0;
             cvf_note(note);
         }
     }

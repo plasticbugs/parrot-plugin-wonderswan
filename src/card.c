@@ -99,7 +99,7 @@ static bool head_read(twin_t *t, int k, head_t *h) {
     return !memcmp(h->magic, t->magic, 8) && h->size == t->size && h->head == load_crc(0, (const uint8_t *)h, offsetof(head_t, head));
 }
 // true: there was a good copy, and it's in t->data
-static bool twin_open(twin_t *t, const char *dir, const uint16_t *name, int n) {
+static bool twin_open(twin_t *t, const char *dir, const uint16_t *name, int n, card_tick_fn tick) {
     bool made = false, good = false;
     t->secs = (t->size + 511) / 512;
     const uint32_t bytes = 2 * (t->secs + 1) * 512;
@@ -125,6 +125,7 @@ static bool twin_open(twin_t *t, const char *dir, const uint16_t *name, int n) {
             read = cvsd_read(fs_lba(&fs, (uint32_t)k * (t->secs + 1) + 1 + i), sector);
             memcpy(t->data + i * 512, sector, m);
             c = load_crc(c, sector, m);
+            tick(i * 1000 / t->secs);
         }
         if (!read || c != h[k].crc) continue;
         good = true;
@@ -188,7 +189,7 @@ static struct {
 } home;
 static uint32_t game_crc;
 
-bool card_save_open(uint32_t crc, uint8_t *room, const char **why) {
+bool card_save_open(uint32_t crc, uint8_t *room, card_tick_fn tick, const char **why) {
     game_crc = crc;
     names();
     game.data = ws.sram ? ws.sram : (uint8_t *)ws.ceep;
@@ -201,13 +202,13 @@ bool card_save_open(uint32_t crc, uint8_t *room, const char **why) {
     uint16_t name[FS_LNAME];
     const uint32_t blank = ws.sram ? 0 : 0xFF;
     memset(game.data, (int)blank, game.size);
-    if (twin_open(&game, folder, name, name_with(".sav", name))) ws.rtc_secs = game.extra;
+    if (twin_open(&game, folder, name, name_with(".sav", name), tick)) ws.rtc_secs = game.extra;
     else memset(game.data, (int)blank, game.size);
     if (!game.ok) *why = "THE SAVE FILE WON'T OPEN";
     return game.ok;
 }
 
-bool card_unit_open(void) {
+bool card_unit_open(card_tick_fn tick) {
     static const char DIR[] = "WonderSwan", FILE[] = "WSWAN.SYS";
     uint16_t name[16];
     fs_file_t f;
@@ -219,7 +220,7 @@ bool card_unit_open(void) {
     bool good = false;
     if (fs_mkdir(&fs, "/", name, sizeof DIR - 1, &f, &made) == FS_OK) {
         for (uint32_t i = 0; i < sizeof FILE - 1; i++) name[i] = (uint8_t)FILE[i];
-        good = twin_open(&unit, HOME, name, sizeof FILE - 1);
+        good = twin_open(&unit, HOME, name, sizeof FILE - 1, tick);
     }
     if (good) {
         memcpy(ws.ieep, home.ieep, sizeof ws.ieep);

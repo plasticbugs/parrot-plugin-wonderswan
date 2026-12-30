@@ -24,8 +24,8 @@ bool card_read_game(uint32_t k, uint8_t *buf);          // sector k of it
 // After ws_open(): the game's save into its RAM or EEPROM. crc: the game's. spare: PSRAM
 // for a copy of the RAM while it is written, or NULL. False if the game has
 // a save and its file won't do (*why).
-bool card_save_open(uint32_t crc, uint8_t *spare, const char **why);
-bool card_unit_open(void);          // after ws_reset(): the unit's EEPROM, or a new one, and the options
+bool card_save_open(uint32_t crc, uint8_t *spare, card_tick_fn tick, const char **why);
+bool card_unit_open(card_tick_fn tick);          // after ws_reset(): the unit's EEPROM, or a new one, and the options
 uint8_t card_options(void);         // this game's (0: none kept)
 void card_set_options(uint8_t v);
 

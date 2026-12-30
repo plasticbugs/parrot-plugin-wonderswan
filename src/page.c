@@ -17,7 +17,6 @@ static char text[ROWS][PAGE_COLS];
 static uint8_t ink[ROWS];
 static uint8_t bar[ROWS];       // 0: text; else a bar, this - 1 of 224 long
 static uint32_t dirty = 0xFFFFFF;
-static uint64_t shown;
 
 void page_clear(void) {
     memset(text, ' ', sizeof text);
@@ -72,5 +71,5 @@ void page_step(void) {
         nescv_band_cols(e, r, &px[0][0], 256, NULL, 0, 32);
     }
     dirty = 0;
-    nescv_band_done(e, (uint64_t)1 << 40 | ++shown, BLACK);
+    nescv_band_done(e, ++view_index, BLACK);
 }

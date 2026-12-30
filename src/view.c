@@ -14,7 +14,6 @@ static struct {
     bool ready;                                         // a drawn picture is on its way in
     bool all;                                           // the whole screen goes, borders too
     uint32_t todo;                                      // the screen's bands still to give
-    uint64_t index;
     scfit_squeeze_t sq;
 } V;
 // The picture, 4 bits a pixel to save 16 KB: a word has 8 pixels, the first 4
@@ -22,6 +21,7 @@ static struct {
 #define ROW (WS_W / 8)
 #define LOW 0x0F0F0F0Fu
 static uint32_t fb32[ROW * WS_H];
+uint64_t view_index;
 uint32_t band_buf[BAND_BUF / 4];
 static uint32_t row_new[WS_H / 8];                      // not 0: the band of 8 lines changed
 static uint32_t col_new[WS_W / 4];                      // not 0: the 4 columns changed
@@ -160,5 +160,5 @@ void WS_HOT view_band(void) {
     }
     if (V.todo) return;
     V.ready = V.all = false;
-    nescv_band_done(V.enc, ++V.index, 1);
+    nescv_band_done(V.enc, ++view_index, 1);
 }

@@ -30,3 +30,4 @@ void view_band(void);                       // one of them (nescv_wants_picture(
 // view, or a page) makes it here.
 #define BAND_BUF 2880
 extern uint32_t band_buf[BAND_BUF / 4];
+extern uint64_t view_index;                 // the last picture's number in the encoder: they only rise
