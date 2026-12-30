@@ -29,7 +29,7 @@ void WS_HOT ws_remap(void) {
         const uint32_t bank = p == 2 ? (uint32_t)P[0xC2] << 16 : p == 3 ? (uint32_t)P[0xC3] << 16 : (uint32_t)P[0xC0] << 20 | p << 16;
         ws.page[2 * p] = ws.page[2 * p + 1] = ws.rom + (bank & ws.rom_mask) - (p << 16);
     }
-    ws.page[32] = ws.iram - 0x100000;
+    ws.page[32] = (const uint8_t *)((uintptr_t)ws.iram - 0x100000);
     ws.pal_new = 1;
     if (ws.boot && !(P[0xA0] & 1)) ws.page[30] = ws.page[31] = ws.boot - 0xF0000;
 }
