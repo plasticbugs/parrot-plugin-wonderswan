@@ -13,6 +13,8 @@
 
 #include <string.h>
 
+#define KNEE 20000
+
 typedef struct {
     int32_t left;                   // cycles until the next step
     uint32_t i;                     // the step (0-31)
@@ -181,8 +183,14 @@ static void WS_HOT run(int32_t n) {
             const int32_t v = S.acc / (int32_t)S.span;  // 0 to 1800, and the voice
             S.acc = 0;
             S.dc += (v * 256 - S.dc) >> 9;             // about 2 Hz
-            int32_t s = (v - (S.dc >> 8)) * 24;
-            s = s > 32767 ? 32767 : s < -32768 ? -32768 : s;
+            // as loud as MAME has it on the console's DAC; the rare peaks
+            // that would go over are bent, not cut
+            int32_t s = (v - (S.dc >> 8)) * 31;
+            const int32_t over = (s < 0 ? -s : s) - KNEE;
+            if (over > 0) {
+                const int32_t b = KNEE + (int32_t)((uint32_t)over * (32767u - KNEE) / ((uint32_t)over + 32767u - KNEE));
+                s = s < 0 ? -b : b;
+            }
             if (S.w - S.r < WS_SND_MAX) S.out[S.w++ % WS_SND_MAX] = (int16_t)s;
             S.frac += S.cyc_q16 & 0xFFFF;
             S.span = (S.cyc_q16 >> 16) + (S.frac >> 16);
