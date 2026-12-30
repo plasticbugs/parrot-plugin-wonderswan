@@ -42,5 +42,5 @@ static uint8_t pick(int r, int g, int b) {              // 0-15 each
 
 void ws_color_start(void) {
     for (int c = 0; c < 4096; c++) ws_color15[c] = pick(c >> 8, c >> 4 & 15, c & 15);
-    for (int s = 0; s < 16; s++) ws_shade15[s] = s < 5 ? WHITE : s < 11 ? GREY : BLACK;
+    for (int s = 0; s < 16; s++) ws_shade15[s] = s < 2 ? WHITE : s < 6 ? WS_PALE : s < 10 ? GREY : s < 13 ? WS_DARK : BLACK;
 }

@@ -15,18 +15,23 @@ ws_t ws __attribute__((aligned(8)));
 // ---- memory -------------------------------------------------------------------------------
 void WS_HOT ws_remap(void) {
     const uint8_t *none = ws.rom;                       // (a cartridge without RAM: nothing reads it)
-    ws.page[0] = ws.iram;
-    ws.page[1] = ws.sram ? ws.sram + ((uint32_t)P[0xC1] << 16 & ws.sram_mask) - 0x10000 : none - 0x10000;
-    if (ws.wwitch && P[0xCE] & 1) ws.page[1] = ws.rom + ((uint32_t)P[0xC1] << 16 & ws.rom_mask) - 0x10000;
-    ws.sram_win = !ws.sram || (ws.wwitch && P[0xCE] & 1) ? 0 : ws.sram_mask < 0xFFFF ? ws.sram_mask + 1 : 0x10000;
+    ws.page[0] = ws.page[1] = ws.iram;
+    const uint8_t *lo = ws.sram ? ws.sram + ((uint32_t)P[0xC1] << 16 & ws.sram_mask) - 0x10000 : none - 0x10000, *hi = lo;
+    if (ws.wwitch && P[0xCE] & 1) lo = hi = ws.rom + ((uint32_t)P[0xC1] << 16 & ws.rom_mask) - 0x10000;
+    else if (ws.sram && ws.sram_mask < 0xFFFF) hi = lo - 0x8000;    // 32K: its upper half is the same again
+    ws.page[2] = lo;
+    ws.page[3] = hi;
+    // (8K: the 32K there hold it four times, which ws_write_slow() sees to)
+    ws.sram_win = !ws.sram || (ws.wwitch && P[0xCE] & 1) || ws.sram_mask < 0x7FFF ? 0 : ws.sram_mask < 0xFFFF ? ws.sram_mask + 1 : 0x10000;
     ws.sram_none = ws.sram || ws.wwitch ? 0 : 0xEFFFF;
-    ws.sram_w = (uint8_t *)(uintptr_t)ws.page[1];
-    ws.page[2] = ws.rom + ((uint32_t)P[0xC2] << 16 & ws.rom_mask) - 0x20000;
-    ws.page[3] = ws.rom + ((uint32_t)P[0xC3] << 16 & ws.rom_mask) - 0x30000;
-    for (uint32_t p = 4; p < 16; p++) ws.page[p] = ws.rom + (((uint32_t)P[0xC0] << 20 | p << 16) & ws.rom_mask) - (p << 16);
-    ws.page[16] = ws.iram - 0x100000;
+    ws.sram_w = (uint8_t *)(uintptr_t)lo;
+    for (uint32_t p = 2; p < 16; p++) {
+        const uint32_t bank = p == 2 ? (uint32_t)P[0xC2] << 16 : p == 3 ? (uint32_t)P[0xC3] << 16 : (uint32_t)P[0xC0] << 20 | p << 16;
+        ws.page[2 * p] = ws.page[2 * p + 1] = ws.rom + (bank & ws.rom_mask) - (p << 16);
+    }
+    ws.page[32] = ws.iram - 0x100000;
     ws.pal_new = 1;
-    if (ws.boot && !(P[0xA0] & 1)) ws.page[15] = ws.boot - 0xF0000;
+    if (ws.boot && !(P[0xA0] & 1)) ws.page[30] = ws.page[31] = ws.boot - 0xF0000;
 }
 
 // the WonderWitch's flash, an MBM29DL400: the program's own writes to its disk
@@ -85,8 +90,12 @@ void WS_HOT ws_write_slow(uint32_t a, uint32_t v) {
     if (!ws.sram) return;
     const uint32_t at = ((uint32_t)P[0xC1] << 16 | (a & 0xFFFF)) & ws.sram_mask;
     if (ws.sram[at] == (uint8_t)v) return;
-    ws.sram[at] = (uint8_t)v;
+    for (uint32_t i = at; i == at || i < 0x8000; i += ws.sram_mask + 1) ws.sram[i] = (uint8_t)v;
     ws.sram_dirty = 1;
+}
+void ws_sram_set(void) {
+    if (ws.sram && ws.sram_mask < 0x7FFF)
+        for (uint32_t i = ws.sram_mask + 1; i < 0x8000; i += ws.sram_mask + 1) memcpy(ws.sram + i, ws.sram, ws.sram_mask + 1);
 }
 
 // ---- interrupts ---------------------------------------------------------------------------
@@ -205,7 +214,7 @@ static void gdma(void) {
     ws.icount -= 5 + (int32_t)n;
     ws.pal_new = 1;
     for (uint32_t i = n; i; i -= 2) {
-        const uint8_t *q = ws.page[src >> 16] + src;
+        const uint8_t *q = ws.page[src >> 15] + src;
         ws.iram[dst] = q[0];
         ws.iram[dst + 1] = q[1];
         src = (src + step) & 0xFFFFE;
@@ -451,7 +460,7 @@ bool ws_open(const uint8_t *rom, uint32_t rom_size, uint8_t *sram, uint32_t sram
     const uint8_t *const f = rom + rom_size - 10;
     uint32_t s, e;
     ws_save_size(f, &s, &e);
-    if (s && sram && sram_size >= s) ws.sram = sram, ws.sram_mask = s - 1;
+    if (s && sram && sram_size >= (s < 0x8000 ? 0x8000 : s)) ws.sram = sram, ws.sram_mask = s - 1;
     if (e && ceep) ws.ceep = ceep, ws.ceep_words = e / 2;
     ws.color = color;
     ws.vertical = f[6] & 1;
@@ -491,6 +500,7 @@ void ws_reset(void) {
         ws_flags_set(ws.color ? 0xF086 : 0xF082);
         ws.line = ws.color ? 66 : 88;
     }
+    ws_sram_set();
     ws_remap();
 }
 

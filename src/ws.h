@@ -86,7 +86,7 @@ struct ws {
     uint32_t pbase[4];              // the segments under a prefix: all the one it names
     uint32_t ea, arg;               // to the CPU's rarer parts
     const uint8_t *loop_pc, *loop_end;   // the last short jump back went here, from there
-    const uint8_t *page[17];        // each 64K of the bus, less its own address: page[a >> 16][a]; past the end the first again
+    const uint8_t *page[33];        // each 32K of the bus, less its own address: page[a >> 15][a]; past the end the first again
     ws_op_t op[256];
     ws_mr_t mr[256];
     uint8_t *sram_w;                // the bank of the cartridge's RAM at 10000, less that
@@ -150,6 +150,7 @@ void ws_keys(uint16_t keys);        // WS_*, held now
 bool ws_line(void);                 // one line; true when it was the frame's last picture line (143)
 uint8_t ws_in(uint32_t port);
 void ws_out(uint32_t port, uint8_t v);
+void ws_sram_set(void);             // after the cartridge's RAM is filled from outside, before ws_remap()
 void ws_remap(void);                // page[] again (after a state is read)
 void ws_write_slow(uint32_t a, uint32_t v);
 // A saved state is ws up to WS_STATE_1 and from WS_STATE_2 on, then the
@@ -188,5 +189,5 @@ uint8_t ws_snd_in(uint32_t port);
 void ws_snd_hyper(uint8_t v);
 void *ws_snd_state(uint32_t *size);   // for a saved state
 
-static inline uint32_t ws_rd8(uint32_t a) { return ws.page[a >> 16][a]; }
-static inline uint32_t ws_rd16(uint32_t a) { const uint8_t *p = ws.page[a >> 16] + a; return p[0] | (uint32_t)p[1] << 8; }
+static inline uint32_t ws_rd8(uint32_t a) { return ws.page[a >> 15][a]; }
+static inline uint32_t ws_rd16(uint32_t a) { const uint8_t *p = ws.page[a >> 15] + a; return p[0] | (uint32_t)p[1] << 8; }

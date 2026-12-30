@@ -18,6 +18,13 @@
 #include "../../tools/mame-compare/mame_compare.h"
 
 const uint8_t *ws_vid_places(void);
+// black and white: a place's shade, 0 the lightest
+static uint32_t grey_of(uint8_t place) {
+    const uint8_t *const P = ws.port;
+    if (!(P[0x14] & 1)) return 0xFFFFFF;
+    const uint32_t n = place == 0xFF ? P[0x01] & 7u : P[0x20 + 2 * (place >> 4) + (place >> 1 & 1)] >> (place & 1 ? 4 : 0) & 7u;
+    return (15u - (P[0x1C + (n >> 1)] >> (n & 1 ? 4 : 0) & 15u)) * 0x111111u;
+}
 uint8_t *load(const char *path, long *n) {
     FILE *f = fopen(path, "rb");
     if (!f) { perror(path); exit(2); }
@@ -106,10 +113,14 @@ int main(int argc, char **argv) {
     if (!rom) { fprintf(stderr, "host GAME.wsc ...\n"); return 2; }
     long n;
     uint8_t *r = load(rom, &n);
-    static uint8_t sram[0x80000], top[0x10000];
+    static uint8_t top[0x10000];
+    uint32_t sram_n, eep_n;
+    ws_save_size(r + n - 10, &sram_n, &eep_n);
+    if (sram_n < 0x8000) sram_n = 0x8000;
+    uint8_t *const sram = calloc(1, sram_n);            // (just its size, so ASan sees a read past it)
     static uint16_t eep[1024];
     memset(eep, 0xFF, sizeof eep);                      // (as a new chip)
-    if (!ws_open(r, (uint32_t)n, sram, sizeof sram, eep, !mono)) { fprintf(stderr, "%s: not a game\n", rom); return 1; }
+    if (!ws_open(r, (uint32_t)n, sram, sram_n, eep, !mono)) { fprintf(stderr, "%s: not a game\n", rom); return 1; }
     if (boot) {
         long bn;
         const uint8_t *b = load(boot, &bn);
@@ -151,7 +162,7 @@ int main(int argc, char **argv) {
                 uint32_t v;
                 if (tms) v = TMS[out[x]];
                 else if (ws.port[0x60] & 0x80) v = ws.port[0x14] & 1 ? rgb_of(*(uint16_t *)(void *)(ws.iram + 0xFE00 + 2 * p[x])) : 0;
-                else v = TMS[out[x]];
+                else v = grey_of(p[x]);
                 fb[cur][y * WS_W + x] = v;
             }
         }

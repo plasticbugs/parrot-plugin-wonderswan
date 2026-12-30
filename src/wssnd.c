@@ -180,7 +180,7 @@ static void WS_HOT run(int32_t n) {
         if (!S.len) {
             const int32_t v = S.acc / (int32_t)S.span;  // 0 to 1800, and the voice
             S.acc = 0;
-            S.dc += ((v << 8) - S.dc) >> 9;             // about 2 Hz
+            S.dc += (v * 256 - S.dc) >> 9;             // about 2 Hz
             int32_t s = (v - (S.dc >> 8)) * 24;
             s = s > 32767 ? 32767 : s < -32768 ? -32768 : s;
             if (S.w - S.r < WS_SND_MAX) S.out[S.w++ % WS_SND_MAX] = (int16_t)s;

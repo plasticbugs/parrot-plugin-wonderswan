@@ -49,8 +49,8 @@ typedef uint16_t __attribute__((aligned(1), may_alias)) u16u;
 #define FETCH8()   (*pc++)
 #define FETCH16()  (pc += 2, (uint32_t)*(const u16u *)(const void *)(pc - 2))
 
-static inline uint32_t rd8_(const ws_t *c, uint32_t a) { return c->page[a >> 16][a]; }
-static inline uint32_t rd16_(const ws_t *c, uint32_t a) { return *(const u16u *)(const void *)(c->page[a >> 16] + a); }
+static inline uint32_t rd8_(const ws_t *c, uint32_t a) { return c->page[a >> 15][a]; }
+static inline uint32_t rd16_(const ws_t *c, uint32_t a) { return *(const u16u *)(const void *)(c->page[a >> 15] + a); }
 static inline void wr8_(ws_t *c, uint32_t a, uint32_t v) {
     if (a < c->iram_top) ((uint8_t *)(uintptr_t)c->page[0])[a] = (uint8_t)v;
     else ws_write_slow(a, v);
@@ -306,7 +306,7 @@ static int32_t WS_HOT __attribute__((noinline)) loop_turn(ws_t *c, const uint8_t
         } \
         icount -= md >> 24 & 1; \
     } while (0)
-// (an address past the megabyte finds page[16], the first page again)
+// (an address past the megabyte finds page[32], the first page again)
 #define LIN()   ea = *(const uint32_t *)(const void *)((const uint8_t *)bp + (md >> 16 & 0xFF)) + (ea & 0xFFFF)
 #define ODD()   (icount -= (int32_t)(ea & 1))
 #define SEGA(sg, off)  (bp[sg] + (uint16_t)(off))
@@ -317,7 +317,7 @@ static int32_t WS_HOT __attribute__((noinline)) loop_turn(ws_t *c, const uint8_t
 #define IP()    ((uint16_t)(pc - c->csb))
 #define SETPC(v) do { \
         const uint32_t ip_ = (uint16_t)(v), l_ = c->base[CS] + ip_; \
-        pc = c->page[l_ >> 16] + l_; \
+        pc = c->page[l_ >> 15] + l_; \
         c->csb = pc - ip_; \
         icount -= (int32_t)(ip_ & 1); \
     } while (0)
@@ -888,10 +888,10 @@ OP(0xF2) {                                 // REP: the turns that fit the slice,
             if (go > n || WS_MAME) go = n;              // (MAME's runs to its end whatever waits)
             const uint32_t bytes = go << w;
             if (dst + bytes <= c->iram_top && di + bytes <= 0x10000 &&
-                (k == 0xAA || (si + bytes <= 0x10000 && (src & 0xFFFF) + bytes <= 0x10000))) {
+                (k == 0xAA || (si + bytes <= 0x10000 && (src & 0xFFFF) + bytes <= 0x10000 && c->page[src >> 15] == c->page[(src + bytes - 1) >> 15]))) {
                 uint8_t *d = (uint8_t *)(uintptr_t)c->page[0] + dst;
                 if (k == 0xA4) {
-                    const uint8_t *q = c->page[src >> 16] + src;
+                    const uint8_t *q = c->page[src >> 15] + src;
                     if (w) for (uint32_t i = go; i; i--, d += 2, q += 2) *(u16u *)(void *)d = *(const u16u *)(const void *)q;
                     else for (uint32_t i = go; i; i--) *d++ = *q++;
                     c->r.w[SI] = (uint16_t)(si + bytes);

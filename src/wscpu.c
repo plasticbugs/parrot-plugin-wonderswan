@@ -63,7 +63,7 @@ void WS_HOT ws_cpu_run(int32_t cycles) {
         c->halted = 0;
     }
     const uint32_t a = c->base[CS] + c->ip;
-    pc = c->page[a >> 16] + a;
+    pc = c->page[a >> 15] + a;
     c->csb = pc - c->ip;
     if (c->irq && c->iflag) go(ws_op_irq, c, pc, icount, bp);
     else {

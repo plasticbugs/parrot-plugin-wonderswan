@@ -345,6 +345,11 @@ void WS_HOT ws_draw_line(int yy, uint8_t *out) {
         const uint32_t v = *from++;
         *to++ = pal15[v & 255] | (uint32_t)pal15[v >> 8 & 255] << 8 | (uint32_t)pal15[v >> 16 & 255] << 16 | (uint32_t)pal15[v >> 24] << 24;
     }
+    if (color) return;
+    // black and white: the shades between are two colors by turns
+    static const uint8_t MIX[2][4] = {{0, 1, 15, 14}, {0, 1, 14, 1}};
+    for (uint32_t i = 0; i < WS_W; i++)
+        if (out[i] < 4) out[i] = MIX[(i ^ y) & 1][out[i]];
 }
 
 // The palette places themselves, for the tests: call after ws_draw_line()

@@ -7,5 +7,6 @@
 #include <stdint.h>
 
 extern uint8_t ws_color15[4096];
-extern uint8_t ws_shade15[16];      // 0 the lightest
+extern uint8_t ws_shade15[16];      // 0 the lightest; and two mixes, which ws_draw_line() turns into
+enum { WS_PALE = 2, WS_DARK = 3 };  // white and grey by turns, grey and black by turns
 void ws_color_start(void);

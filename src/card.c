@@ -410,6 +410,7 @@ const char *card_state_load(card_tick_fn tick) {
         }
         tick(500 + s * 500 / secs);
     }
+    ws_sram_set();
     ws_remap();
     ws.sram_dirty = 1;
     return NULL;
