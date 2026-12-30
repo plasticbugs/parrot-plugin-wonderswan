@@ -1,0 +1,19 @@
+# MAME 0.288's WonderSwan Color, for tools/mame-compare (test/README.md)
+system wscolor
+magic WSWN
+frames 1200
+fps 75.471698
+range "RAM" :maincpu program 0x0000 0xffff
+regs "registers" :maincpu IP:2 PS:2 DS0:2 DS1:2 SS:2 SP:2 AW:2 BW:2 CW:2 DW:2 BP:2 IX:2 IY:2 PSW:2
+item "sound period" :custom 0/m_audio.period 0 3 2
+item "volume left" :custom 0/m_audio.vol_left 0 3 1
+item "volume right" :custom 0/m_audio.vol_right 0 3 1
+item "sound on" :custom 0/m_audio.on 0 3 1
+item "lfsr" :custom 0/m_noise_shift 0 0 2
+item "irq" : 0/m_irq_active 0 0 1
+item "irq enable" : 0/m_irq_enable 0 0 1
+item "vdp" :vdp 0/m_regs 0 127 2
+item "cycles" :maincpu 0/m_totalcycles 0 0 8
+input buttons :BUTTONS 0x02 0x04 0x08
+input x :CURSX 0x01 0x02 0x04 0x08
+input y :CURSY 0x01 0x02 0x04 0x08
