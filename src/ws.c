@@ -19,6 +19,7 @@ void WS_HOT ws_remap(void) {
     ws.page[1] = ws.sram ? ws.sram + ((uint32_t)P[0xC1] << 16 & ws.sram_mask) - 0x10000 : none - 0x10000;
     if (ws.wwitch && P[0xCE] & 1) ws.page[1] = ws.rom + ((uint32_t)P[0xC1] << 16 & ws.rom_mask) - 0x10000;
     ws.sram_win = !ws.sram || (ws.wwitch && P[0xCE] & 1) ? 0 : ws.sram_mask < 0xFFFF ? ws.sram_mask + 1 : 0x10000;
+    ws.sram_none = ws.sram || ws.wwitch ? 0 : 0xEFFFF;
     ws.sram_w = (uint8_t *)(uintptr_t)ws.page[1];
     ws.page[2] = ws.rom + ((uint32_t)P[0xC2] << 16 & ws.rom_mask) - 0x20000;
     ws.page[3] = ws.rom + ((uint32_t)P[0xC3] << 16 & ws.rom_mask) - 0x30000;

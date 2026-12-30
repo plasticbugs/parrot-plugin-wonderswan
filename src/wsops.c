@@ -360,7 +360,7 @@ COLD(divide_error);
 // (the cartridge's RAM is the common one)
 COLD(slow8) {
     if (c->ea - 0x10000 < c->sram_win) c->sram_w[c->ea] = (uint8_t)c->arg, c->sram_dirty = 1;
-    else ws_write_slow(c->ea, c->arg & 0xFF);
+    else if (c->ea - 0x10000 >= c->sram_none) ws_write_slow(c->ea, c->arg & 0xFF);
     NEXT;
 }
 COLD(slow16) {
@@ -369,6 +369,7 @@ COLD(slow16) {
         c->sram_dirty = 1;
         NEXT;
     }
+    if (c->ea - 0x10000 < c->sram_none) NEXT;
     ws_write_slow(c->ea, c->arg & 0xFF);
     ws_write_slow(c->ea + 1, c->arg >> 8 & 0xFF);
     NEXT;

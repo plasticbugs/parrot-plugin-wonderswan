@@ -16,8 +16,7 @@
 
 #define P ws.port
 
-static uint32_t SPREAD[256][2];     // a bit plane's byte as 8 pixels, a byte each, the leftmost first
-static uint8_t REV[256];
+static uint32_t SPREAD[256];        // two bit planes' nibbles as 4 pixels, a byte each, the leftmost first
 static uint8_t pal15[256] __attribute__((aligned(4)));          // each palette place's console colour
 static uint32_t pal_seen[128];      // the palettes pal15 was made from
 static uint8_t pal_mode;
@@ -28,15 +27,10 @@ static uint32_t opaque32[(BUF_X + WS_W + 16) / 4];  // 0xFF where screen 2 cover
 
 void ws_vid_init(void) {
     for (uint32_t i = 0; i < 256; i++) {
-        uint8_t b[8], r = 0;
-        for (int k = 0; k < 8; k++) b[k] = i >> (7 - k) & 1, r = (uint8_t)(r | (i >> k & 1) << (7 - k));
-        memcpy(SPREAD[i], b, 8);
-        REV[i] = r;
+        uint8_t b[4];
+        for (int k = 0; k < 4; k++) b[k] = (uint8_t)((i >> (3 - k) & 1) | (i >> (7 - k) & 1) << 1);
+        memcpy(&SPREAD[i], b, 4);
     }
-    pal_mode = 0xFF;
-}
-
-void ws_vid_frame(void) {
     pal_mode = 0xFF;
 }
 
@@ -66,6 +60,18 @@ static void __attribute__((noinline)) WS_HOT palettes(void) {
     }
 }
 
+// each byte's bits the other way round
+static inline uint32_t mirror(uint32_t v) {
+#if defined(__arm__)
+    __asm__("rbit %0, %0" : "+r"(v));
+    return __builtin_bswap32(v);
+#else
+    v = (v >> 1 & 0x55555555u) | (v & 0x55555555u) << 1;
+    v = (v >> 2 & 0x33333333u) | (v & 0x33333333u) << 2;
+    return (v >> 4 & 0x0F0F0F0Fu) | (v & 0x0F0F0F0Fu) << 4;
+#endif
+}
+
 // a tile's row as 8 pixels of 0-15 (0-3), into px[0] and px[1]
 static inline void tile_row(uint32_t mode, uint32_t tile, uint32_t row, uint32_t flip, uint32_t *a, uint32_t *b) {
     uint32_t lo, hi;
@@ -84,10 +90,13 @@ static inline void tile_row(uint32_t mode, uint32_t tile, uint32_t row, uint32_t
                 hi = t;
             }
         } else {
-            uint32_t p0 = q[0], p1 = q[1], p2 = q[2], p3 = q[3];
-            if (flip) p0 = REV[p0], p1 = REV[p1], p2 = REV[p2], p3 = REV[p3];
-            lo = SPREAD[p0][0] | SPREAD[p1][0] << 1 | SPREAD[p2][0] << 2 | SPREAD[p3][0] << 3;
-            hi = SPREAD[p0][1] | SPREAD[p1][1] << 1 | SPREAD[p2][1] << 2 | SPREAD[p3][1] << 3;
+            uint32_t w = *(const uint32_t *)(const void *)q;    // the four planes
+            if (flip) w = mirror(w);
+            uint32_t l = w >> 4 & 0x0F0F0F0Fu, r = w & 0x0F0F0F0Fu;
+            l |= l >> 4;                                // (planes 0 and 1 in byte 0, 2 and 3 in byte 2)
+            r |= r >> 4;
+            lo = SPREAD[l & 255] | SPREAD[l >> 16 & 255] << 2;
+            hi = SPREAD[r & 255] | SPREAD[r >> 16 & 255] << 2;
         }
     } else {
         const uint8_t *q = ws.iram + 0x2000 + (tile << 4) + (row << 1);
@@ -102,10 +111,10 @@ static inline void tile_row(uint32_t mode, uint32_t tile, uint32_t row, uint32_t
                 hi = t;
             }
         } else {
-            uint32_t p0 = q[0], p1 = q[1];
-            if (flip) p0 = REV[p0], p1 = REV[p1];
-            lo = SPREAD[p0][0] | SPREAD[p1][0] << 1;
-            hi = SPREAD[p0][1] | SPREAD[p1][1] << 1;
+            uint32_t w = q[0] | (uint32_t)q[1] << 8;
+            if (flip) w = mirror(w);
+            lo = SPREAD[(w >> 4 & 15) | (w >> 8 & 0xF0)];
+            hi = SPREAD[(w & 15) | (w >> 4 & 0xF0)];
         }
     }
     *a = lo;
@@ -123,6 +132,18 @@ static inline void put(uint8_t *at, uint32_t v, uint32_t m, uint32_t pal) {
     if (!m) return;
     u32u *const d = (u32u *)(void *)at;
     *d = (*d & ~m) | ((v | pal) & m);
+}
+
+// v (0-15 a byte) with its palette over what's at `at`, where v isn't 0
+static inline void over(uint8_t *at, uint32_t v, uint32_t pal) {
+#if defined(__arm__)
+    u32u *const d = (u32u *)(void *)at;
+    uint32_t t = *d, x;
+    __asm__("uadd8 %1, %2, %4\n\tsel %0, %3, %0" : "+r"(t), "=&r"(x) : "r"(v), "r"(v | pal), "r"(~0u) : "cc");
+    *d = t;
+#else
+    put(at, v, solid(v), pal);
+#endif
 }
 
 // one of the two screens: mark, where it covers
@@ -151,10 +172,9 @@ static inline __attribute__((always_inline)) void screen_in(uint32_t mode, uint3
                 if (mark) ((u32u *)(void *)(mark + (d - line)))[0] = ((u32u *)(void *)(mark + (d - line)))[1] = 0;
                 continue;
             }
-            const uint32_t ml = solid(lo), mh = solid(hi);
-            put(d, lo, ml, pal);
-            put(d + 4, hi, mh, pal);
-            if (mark) ((u32u *)(void *)(mark + (d - line)))[0] = ml, ((u32u *)(void *)(mark + (d - line)))[1] = mh;
+            over(d, lo, pal);
+            over(d + 4, hi, pal);
+            if (mark) ((u32u *)(void *)(mark + (d - line)))[0] = solid(lo), ((u32u *)(void *)(mark + (d - line)))[1] = solid(hi);
         }
     }
 }
@@ -174,21 +194,43 @@ static void WS_HOT screen(uint32_t mode, uint32_t map, uint32_t sx, uint32_t sy,
     else screen_2bit(mode, map, sx, sy, line, mark);
 }
 
+static uint32_t spr_on[WS_H][4];    // the sprites on each line, a bit each, the first the highest
+static uint8_t spr_any[WS_H];
+
+// the frame's latched sprites, by line
+static void WS_HOT sprites_sort(void) {
+    memset(spr_on, 0, sizeof spr_on);
+    memset(spr_any, 0, sizeof spr_any);
+    for (uint32_t i = 0; i < ws.spr_n; i++) {
+        const uint32_t bit = 0x80000000u >> (i & 31);
+        uint32_t y = ws.spr[4 * i + 2];
+        for (uint32_t k = 8; k; k--, y = (y + 1) & 0xFF)
+            if (y < WS_H) spr_on[y][i >> 5] |= bit, spr_any[y] = 1;
+    }
+}
+
 static void __attribute__((noinline)) WS_HOT sprites(uint32_t y, uint32_t mode, uint8_t *line, const uint8_t *cover) {
     // the ones on this line, the first 32 of them; then drawn the last first
     uint8_t on[32];
-    uint32_t n = 0;
-    for (uint32_t i = 0; i < ws.spr_n && n < 32; i++)
-        if ((uint8_t)(y - ws.spr[4 * i + 2]) < 8) on[n++] = (uint8_t)i;
-    if (!n) return;
+    uint32_t n = 0, low_any = 0;
+    for (uint32_t w = 0; w < 4 && n < 32; w++)
+        for (uint32_t m = spr_on[y][w]; m && n < 32;) {
+            const uint32_t b = (uint32_t)__builtin_clz(m);
+            m &= ~(0x80000000u >> b);
+            const uint32_t i = w * 32 + b;
+            low_any |= ~(uint32_t)ws.spr[4 * i + 1] & 0x20;
+            on[n++] = (uint8_t)i;
+        }
+    if (!low_any) cover = NULL;
+    const bool straight = !cover;                       // nothing of screen 2 over any: straight onto the line
     const uint32_t wins = P[0x00] & 0x08;
     const uint32_t wx1 = P[0x0C], wy1 = P[0x0D], wx2 = P[0x0E], wy2 = P[0x0F];
     const bool in_y = y >= wy1 && y <= wy2;
     // A sprite under screen 2 still hides the sprites after it, so the
     // sprites meet each other first, then the screens.
     static uint32_t spr32[(BUF_X + 256 + 16) / 4], low32[(BUF_X + 256 + 16) / 4];
-    uint8_t *const sp = (uint8_t *)spr32 + BUF_X, *const low = (uint8_t *)low32 + BUF_X;
-    memset(spr32, 0, sizeof spr32);
+    uint8_t *const sp = straight ? line : (uint8_t *)spr32 + BUF_X, *const low = (uint8_t *)low32 + BUF_X;
+    if (!straight) memset(spr32, 0, sizeof spr32);
     bool any_low = false;
     for (uint32_t k = n; k-- > 0;) {
         const uint8_t *const s = ws.spr + 4 * on[k];
@@ -197,10 +239,16 @@ static void __attribute__((noinline)) WS_HOT sprites(uint32_t y, uint32_t mode, 
         const uint32_t row = (uint8_t)(y - s[2]);
         tile_row(mode, e & 0x1FF, e & 0x8000 ? 7 - row : row, e & 0x4000, &lo, &hi);
         const uint32_t pal = (8 + (e >> 9 & 7)) * 0x10101010u;
-        uint32_t ml = solid(lo), mh = solid(hi);
-        if (!(mode & 2) && !(e & 0x0800)) ml = mh = ~0u;
         int32_t at = (int32_t)x;
         if (at > 248) at -= 256;
+        else if (at >= WS_W) continue;
+        if (straight && mode & 2 && !wins) {
+            if (lo) over(sp + at, lo, pal);
+            if (hi) over(sp + at + 4, hi, pal);
+            continue;
+        }
+        uint32_t ml = solid(lo), mh = solid(hi);
+        if (!(mode & 2) && !(e & 0x0800)) ml = mh = ~0u;
         if (wins) {                                     // e bit 12: shown outside the window, else inside
             uint8_t m8[8];
             memcpy(m8, &ml, 4);
@@ -225,6 +273,7 @@ static void __attribute__((noinline)) WS_HOT sprites(uint32_t y, uint32_t mode, 
             put(low + at + 4, under, mh, 0);
         }
     }
+    if (straight) return;
     const uint32_t *q = (const uint32_t *)(const void *)sp, *l = (const uint32_t *)(const void *)low;
     const uint32_t *cv = (const uint32_t *)(const void *)cover;
     uint32_t *d = (uint32_t *)(void *)line;
@@ -236,6 +285,11 @@ static void __attribute__((noinline)) WS_HOT sprites(uint32_t y, uint32_t mode, 
         if (any_low) m &= ~(l[i] & cv[i]);
         d[i] = (d[i] & ~m) | (v & m);
     }
+}
+
+void ws_vid_frame(void) {
+    pal_mode = 0xFF;
+    sprites_sort();
 }
 
 void WS_HOT ws_draw_line(int yy, uint8_t *out) {
@@ -255,7 +309,7 @@ void WS_HOT ws_draw_line(int yy, uint8_t *out) {
     const uint32_t bases = P[0x07];
     if (disp & 1) screen(mode, (bases & (color ? 15u : 7u)) << 11, P[0x10], (y + P[0x11]) & 0xFF, line, NULL);
     // is anything of screen 2 over a sprite?
-    const bool spr = disp & 4 && ws.spr_n;
+    const bool spr = disp & 4 && spr_any[y];
     bool covers = false;
     if (disp & 2) {
         const uint32_t map = (bases >> 4 & (color ? 15u : 7u)) << 11, sx = P[0x12], sy = (y + P[0x13]) & 0xFF;

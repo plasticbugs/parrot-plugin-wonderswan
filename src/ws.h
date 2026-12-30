@@ -91,6 +91,7 @@ struct ws {
     ws_mr_t mr[256];
     uint8_t *sram_w;                // the bank of the cartridge's RAM at 10000, less that
     uint32_t sram_win;              // the bytes of it that writes go straight to, or 0
+    uint32_t sram_none;             // the bytes from 10000 on where a write does nothing
     uint8_t *sram;                  // the cartridge's RAM, or NULL
     const uint8_t *rom;
     uint16_t *ceep;                 // the cartridge's EEPROM, or NULL
