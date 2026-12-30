@@ -62,7 +62,7 @@ Press # in a game. Sound, view and controls are kept for each game.
 
 ## Good to know
 
-- Games run at their right speed. The picture changes 15 to 40 times a second, not 75, so quick scrolling is less smooth.
+- Games run at their right speed. The picture changes 10 to 40 times a second, not 75, so quick scrolling is less smooth.
 - The console has 15 colors, so each of the game's gets the nearest in its family.
 - There is no link cable, and no second player.
 - For game pads you need a powered USB hub.
