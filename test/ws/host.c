@@ -8,7 +8,7 @@
 //   host GAME.wsc [-boot BOOT.rom] [-mono] [-frames N] [-script FILE]
 //        [-dump OUT.dump] [-pix OUT.pix -pixevery N] [-places OUT N]
 //        [-trace OUT FROM TO] [-wav OUT.wav] [-ppm PREFIX -shots a,b,c]
-//        [-mash SEED] [-stats]
+//        [-mash SEED] [-stats] [-sum]
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,6 +18,14 @@
 #include "../../tools/mame-compare/mame_compare.h"
 
 const uint8_t *ws_vid_places(void);
+static uint32_t crc(uint32_t c, const void *q, size_t n) {
+    const uint8_t *p = q;
+    for (c = ~c; n; n--) {
+        c ^= *p++;
+        for (int k = 0; k < 8; k++) c = c & 1 ? c >> 1 ^ 0xEDB88320u : c >> 1;
+    }
+    return ~c;
+}
 // black and white: a place's shade, 0 the lightest
 static uint32_t grey_of(uint8_t place) {
     const uint8_t *const P = ws.port;
@@ -87,7 +95,8 @@ static void ppm(const char *path, const uint32_t *px, int w, int h, int turn) {
 int main(int argc, char **argv) {
     const char *rom = NULL, *boot = NULL, *script = NULL, *dumpf = NULL, *pixf = NULL, *tracef = NULL, *wavf = NULL, *prefix = NULL, *shots = NULL, *statef = NULL;
     uint32_t frames = 600, pixevery = 60, tfrom = 0, tto = 0;
-    bool mono = false, stats = false, tms = false;
+    bool mono = false, stats = false, tms = false, sum = false;
+    uint32_t sums[2] = {0, 0};
     int mash = -1;
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
@@ -106,6 +115,7 @@ int main(int argc, char **argv) {
         else if (ARG("-mash")) mash = atoi(argv[++i]);
         else if (!strcmp(a, "-mono")) mono = true;
         else if (!strcmp(a, "-stats")) stats = true;
+        else if (!strcmp(a, "-sum")) sum = true;
         else if (!strcmp(a, "-tms")) tms = true;
         else if (!strcmp(a, "-handoff")) handoff = true;
         else rom = a;
@@ -166,12 +176,14 @@ int main(int argc, char **argv) {
                 fb[cur][y * WS_W + x] = v;
             }
         }
+        if (sum && y < WS_H) for (int x = 0; x < WS_W; x++) sums[0] = crc(sums[0], &((uint8_t *)&fb[cur][y * WS_W + x])[0], 3);
         if (ws_snd_ready()) {
             int16_t b[64];
             int k = ws_snd_ready();
             if (k > 64) k = 64;
             ws_snd_take(b, k);
             if (wav) fwrite(b, 2, (size_t)k, wav), wavn += k;
+            if (sum) sums[1] = crc(sums[1], b, (size_t)k * 2);
         }
         if (!end) continue;
         f++;
@@ -255,6 +267,7 @@ int main(int argc, char **argv) {
         mc_u32(wav, rate); mc_u32(wav, rate * 2); mc_u16(wav, 2); mc_u16(wav, 16); fwrite("data", 1, 4, wav); mc_u32(wav, bytes);
         fclose(wav);
     }
+    if (sum) printf("pictures %08X sound %08X memory %08X\n", sums[0], sums[1], crc(crc(0, ws.iram, sizeof ws.iram), sram, sram_n));
     if (stats) printf("%s: idle %.0f%%\n", rom, 100.0 * (ws.idle - idle0) / ((double)lines * WS_LINE_T));
     if (stats) printf("ports 00=%02X 60=%02X at %04X:%04X halted %d pictures seen %u\n", ws.port[0], ws.port[0x60], ws.s[CS], ws.ip, ws.halted, changes);
     return 0;

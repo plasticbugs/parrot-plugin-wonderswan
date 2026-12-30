@@ -137,38 +137,35 @@ tree() {
 }
 
 # ---- the plugin in src/ (tools/new-plugin.py rewrites this part) ----
-# Each run fails on any rule the models see (test/host/host.c). With expect,
-# add what your plugin's log must show, as grep -E patterns:
-# its note ('note "Saved"'), PSG bytes ('psg 9F'), MIDI ('midi 90 3C'). A
-# pattern that starts with ! must not show ('!psg.* F0').
+# With our own two games (test/ws/mkrom.py), as in test/run.sh, whose
+# defines these are too.
+wswan_defines="--define NESCV_PCM --define NESCV_FAST_KEYS --define NESCV_MEMO_BITS=10"
 if wanted wswan; then
-    run wswan "$kit/src" --ms 3000 --script "500:joy=up+fire 900:joy= 1200:key=5 1500:key= 2000:joy=fire2 2300:joy="
-    expect 'back to the menu'
-fi
-if wanted wswan-usb; then
-    run wswan-usb "$kit/src" --ms 4000 --script "2000:pad=south+l 2100:lstick=1500,-900 2200:rstick=-2048,2047 2400:pad=east+up 3800:snap=usb"
-    expect 'usb: the port is a host' 'back to the menu'
+    run wswan "$kit/src" $wswan_defines --ms 3000 --script "500:joy=up+fire 900:joy= 1200:key=5 1500:key= 2000:joy=fire2 2300:joy="
+    expect 'note "NO GAME YET"' 'back to the menu'
 fi
 if wanted wswan-card; then
-    # The save src/main.c writes as it comes: next to the file it opened, 512 bytes,
-    # SAVE_MAGIC then a run count at byte 8, and its exit function's last
-    # write on the way back. When your plugin saves something else, change
-    # save= and magic=, or check your own file in place of the last line.
-    save='/A first file.sav' magic=WSWAN__1
-    run wswan-nocard "$kit/src" --ms 1500
-    expect 'back to the menu'
     tree "$out/card"
+    mkdir -p "$out/card/WonderSwan"
+    cp "$kit/test/ws/testrom.ws" "$out/card/WonderSwan/Test one.ws"
+    cp "$kit/test/ws/testrom.wsc" "$out/card/WonderSwan/Side.wsc"
     for n in 1 2; do
-        run "wswan-card-folder-$n" "$kit/src" --card "$out/card" --open '/A first file.txt' --ms 2500
-        expect 'back to the menu' "on_exit's function"
+        run "wswan-card-folder-$n" "$kit/src" $wswan_defines --card "$out/card" --open 'WonderSwan/Test one.ws' --ms 8000 --script "4000:joy=right 5000:joy=down+fire2 6000:joy="
+        expect 'note "WonderSwan [0-9]+/s' 'back to the menu' "on_exit's function"
+        [ -n "$skip" ] || "$py" -I - "$out/card/WonderSwan/Test one.sav" $n <<'PY' || fail "the game's save isn't its start number $n"
+import struct, sys
+d = open(sys.argv[1], 'rb').read()
+half = len(d) // 2
+good = [(struct.unpack_from('<I', d, k + 8)[0], k) for k in (0, half) if d[k:k + 8] == b'WSWANSV1']
+sys.exit(not good or struct.unpack_from('<H', d, max(good)[1] + 512 + 0x1000)[0] != int(sys.argv[2]))
+PY
     done
-    save_check "$out/card$save" "$magic" 2
+    run wswan-side-folder "$kit/src" $wswan_defines --card "$out/card" --open WonderSwan/Side.wsc --ms 6000
+    expect 'note "WonderSwan [0-9]+/s' 'back to the menu'
 fi
-if wanted wswan-open; then
-    tree "$out/card"
-    run wswan-open-folder "$kit/src" --card "$out/card" --open "/A first file.txt" --ms 2500
-    expect 'back to the menu'
-    same_as wswan-open picture
+if wanted wswan-usb; then
+    run wswan-usb-folder "$kit/src" $wswan_defines --card "$out/card" --open WonderSwan/Side.wsc --ms 5000 --script "2500:pad=south+l 2700:lstick=1500,-900 3500:rstick=-2048,2047 4000:pad=east+up"
+    expect 'usb: the port is a host' 'back to the menu'
 fi
 # ---- the examples ----
 # (left out with examples/: tools/new-plugin.py --examples keeps them)

@@ -1,0 +1,2 @@
+testrom.ws pictures BAF4F2BA sound D8F3D78A memory 3C046634
+testrom.wsc pictures C9C72F87 sound BF32F743 memory 9A6BA8CA

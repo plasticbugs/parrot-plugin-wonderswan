@@ -9,8 +9,8 @@
 They are built copies kept in the repository, so a test needs neither this
 nor an assembler. testrom.ws is a WonderSwan game held upright, testrom.wsc
 a WonderSwan Color one held on its side. Each shows both screens, one of
-them scrolled again half way down the frame, a sprite that the X pad moves
-and A changes, plays a scale on a wave and a tick of noise, and counts its
+them scrolled again half way down the frame, a sprite that the X pad (on its
+side, the Y pad) moves and A changes, plays a scale on a wave and a tick of noise, and counts its
 starts and its frames in the cartridge's RAM.
 """
 import os
@@ -96,8 +96,11 @@ def program(color):
     a(0xA0, COUNT, 0, 0xE6, 0x13)                           # and down
     a(0xFF, 0x06, COUNT, 0)
     a(0x26, 0xFF, 0x06, 0x02, 0x10)                         # the frames, in the cartridge's RAM
-    a.out(0xB5, 0x20); a(0x90, 0x90, 0xE4, 0xB5, 0xA2, PADX, 0)
-    for bit, op, m in ((1, 0x0E, SPRY), (2, 0x06, SPRX), (4, 0x06, SPRY), (8, 0x0E, SPRX)):
+    a.out(0xB5, 0x10 if color else 0x20); a(0x90, 0x90, 0xE4, 0xB5, 0xA2, PADX, 0)
+    # up, right, down, left. On its side, that's how the Y pad lies, and the picture is turned with it
+    ways = (0x0E, SPRY), (0x06, SPRX), (0x06, SPRY), (0x0E, SPRX)
+    for i, (op, m) in enumerate(ways):
+        bit = 1 << i
         a(0xF6, 0x06, PADX, 0, bit); a.jump(JE, 'no%d' % bit); a(0xFE, op, m, 0); a.label('no%d' % bit)
     a.out(0xB5, 0x40); a(0x90, 0x90, 0xE4, 0xB5, 0x24, 0x04, 0x04, 0x02)    # A: another tile
     a(0xA2, 0x00, 0x0E)

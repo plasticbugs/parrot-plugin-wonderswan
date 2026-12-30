@@ -234,7 +234,7 @@ int main(void) {
     page_clear();
     game_start(opt_view(), !(opts & OPT_TONES));
 
-    uint32_t deadline = time_us_32() + 2 * GAME_LIST_US, second = time_us_32(), drew = 0, pps = 0;
+    uint32_t deadline = time_us_32() + 2 * GAME_LIST_US, second = time_us_32(), refused = 0, drew = 0, pps = 0;
     bool blocked = false, was_page = true;
     int top = 16;
     arc_late_start(&late, cvf_frames(), cvf_waiting());
@@ -244,18 +244,21 @@ int main(void) {
         if (pending) {
             if (!cvf_publish(list, len)) {
                 // the console has a list running and one waiting: time for the card
+                refused = time_us_32();
                 if (!blocked) {
                     blocked = true;
                     card_step((uint32_t)GAME_LIST_US - 4000);
                 }
                 continue;
             }
-            // A list that had to wait went in as one started, so the next is
-            // due when the two before it have run. One that didn't: a list after the last.
+            // A list that had to wait went in as one started (since the last
+            // time it was refused: the card may have had the time between), so
+            // the next is due when the two before it have run. One that
+            // didn't: a list after the last.
             const uint32_t now = time_us_32();
             pending = false;
             arc_late_published(&late);
-            deadline = blocked ? now + 2 * GAME_LIST_US : deadline + GAME_LIST_US;
+            deadline = blocked ? refused + 2 * GAME_LIST_US : deadline + GAME_LIST_US;
             if ((int32_t)(deadline - now) > (int32_t)(2 * GAME_LIST_US)) deadline = now + 2 * GAME_LIST_US;
             if ((int32_t)(deadline - now) < (int32_t)GAME_LIST_US) deadline = now + GAME_LIST_US;
             blocked = false;

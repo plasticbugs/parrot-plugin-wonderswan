@@ -111,7 +111,9 @@ size_t WS_HOT game_list(uint8_t *out, uint32_t deadline) {
         ws_line();
         done++;
         if (drawing && y < WS_H) {
-            const uint32_t a = game_us();
+            // (one line in 8 is timed, for all 8)
+            const bool timed = (y & 7) == 7;
+            const uint32_t a = timed ? game_us() : 0;
             view_line(y);
             if (y == WS_H - 1) {
                 view_drawn();
@@ -120,9 +122,11 @@ size_t WS_HOT game_list(uint8_t *out, uint32_t deadline) {
                 g->drawn++;
                 g->pictures += view_waits();
             }
-            const uint32_t us = game_us() - a;
-            g->drawing_us += us;
-            extra += us;
+            if (timed) {
+                const uint32_t us = 8 * (game_us() - a);
+                g->drawing_us += us;
+                extra += us;
+            }
             if (y == WS_H - 1) g->draw_us = blend(g->draw_us, g->drawing_us);
         }
     }

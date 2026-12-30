@@ -303,37 +303,56 @@ b2b_fails() {
 }
 
 # ---- the plugin in src/ (tools/new-plugin.py rewrites this part) ----
-# Each run fails on any rule the models see (test/host/host.c). After a
-# run's folder, add what your plugin's log must show, as grep -E patterns:
-# its note ('note "Saved"'), PSG bytes ('psg 9F'), MIDI ('midi 90 3C'). A
-# pattern that starts with ! must not show ('!psg.* F0').
-# card() puts files of yours on a card image too, FILE=/PATH:
-#   card "MS-DOS FAT32:MBRSPUD:fat32" "$out/game.rom=/GAMES/GAME.ROM"
-if wanted wswan; then
+# The games are our own two (test/ws/mkrom.py), one held upright, one on its
+# side: both count their starts and frames in the cartridge's RAM, so their
+# saves show whether it was kept. The defines are CMakeLists.txt's.
+wswan_defines="--define NESCV_PCM --define NESCV_FAST_KEYS --define NESCV_MEMO_BITS=10"
+if wanted wswan; then           # the machine by itself, and no game picked
+    echo "test/ws"
+    "$kit/test/ws/run.sh" >"$out/ws.txt" 2>&1 && tail -1 "$out/ws.txt" | sed 's/^/  /' || { sed 's/^/  /' "$out/ws.txt"; status=1; }
     PC_END=3000 PC_SCRIPT="500:joy=up+fire 900:joy= 1200:key=5 1500:key= 2000:joy=fire2 2300:joy=" \
-        run wswan "$kit/src" 'back to the menu'
+        run wswan "$kit/src" $wswan_defines 'note "NO GAME YET"' 'back to the menu'
+fi
+# save_word IMAGE /PATH OFFSET: a word of a save's newest copy (card.c: a header sector, then the data, twice)
+save_word() {
+    "$kit/tools/cardcat.sh" "$1" "$2" "$out/save.bin" && python3 -I - "$out/save.bin" "$3" <<'PY'
+import struct, sys
+d, at = open(sys.argv[1], 'rb').read(), int(sys.argv[2], 0)
+half = len(d) // 2
+good = [(struct.unpack_from('<I', d, k + 8)[0], k) for k in (0, half) if d[k:k + 8] == b'WSWANSV1']
+print(struct.unpack_from('<H', d, max(good)[1] + 512 + at)[0] if good else 'no save')
+PY
+}
+if wanted wswan-card; then
+    python3 -I "$kit/test/ws/zips.py" "$kit/test/ws/testrom.wsc" "$out"
+    card "MS-DOS FAT32:MBRSPUD:wswan" "$kit/test/ws/testrom.ws=/WonderSwan/Test one.ws" "$out/packed.zip=/WonderSwan/Side.zip" "$out/bad.zip=/WonderSwan/Bad.zip"
+    img=$out/card-wswan.cdr
+    # twice, with its save read back the second time
+    for n in 1 2; do
+        PC_CARD=$img PC_OPEN='/WonderSwan/Test one.ws' PC_END=8000 PC_SCRIPT="4000:joy=right 5000:joy=down+fire2 6000:joy=" \
+            run "wswan-card-$n" "$kit/src" $wswan_defines 'note "WonderSwan [0-9]+/s, 0 late' '![1-9] late|[1-9]0+ late' 'back to the menu' "on_exit's function"
+        got=$(save_word "$img" '/WonderSwan/Test one.sav' 0x1000)
+        [ "$got" = $n ] && echo "  the save: started $n" || { echo "  FAIL: the game's save says it has started $got times, not $n"; status=1; }
+    done
+    # on its side, from a zip: a state saved, then brought back after the game has gone on
+    PC_CARD=$img PC_OPEN='/WonderSwan/Side.zip' PC_END=16000 PC_SCRIPT="3000:joy=right 3500:joy= 4000:key=# 4100:key= 4300:joy=down 4400:joy= 4500:joy=down 4600:joy= 4700:joy=down 4800:joy= 5000:joy=fire 5100:joy= 7000:key=# 7100:key= 7300:joy=down 9000:joy= 10000:key=# 10100:key= 10300:joy=up 10400:joy= 10500:joy=up 10600:joy= 11000:joy=fire 11100:joy= 15000:snap=loaded" \
+        run wswan-side "$kit/src" $wswan_defines 'note "WonderSwan [0-9]+/s, 0 late' '![1-9] late|[1-9]0+ late' 'back to the menu'
+    # the sprite where the state had it: MAME plays the same lists, so its picture is checked there too
+    PC_CARD=$img PC_OPEN='/WonderSwan/Side.zip' PC_END=9000 PC_SCRIPT="3000:joy=right 3500:joy=" \
+        run wswan-side-short "$kit/src" $wswan_defines 'back to the menu'
+    # tones, kept for the game on the card
+    PC_CARD=$img PC_OPEN='/WonderSwan/Side.zip' PC_END=8000 PC_SCRIPT="4000:key=# 4100:key= 4300:joy=down 4400:joy= 4500:joy=right 4600:joy= 4800:key=# 4900:key=" \
+        run wswan-tones-1 "$kit/src" $wswan_defines 'back to the menu'
+    PC_CARD=$img PC_OPEN='/WonderSwan/Side.zip' PC_END=8000 \
+        run wswan-tones-2 "$kit/src" $wswan_defines '!lists back to back' 'psg 8' 'back to the menu'
+    PC_CARD=$img PC_OPEN='/WonderSwan/Bad.zip' PC_END=4000 \
+        run wswan-bad "$kit/src" $wswan_defines 'note "THE FILE IS DAMAGED"' 'back to the menu'
+    fsck_card wswan "MS-DOS FAT32" || status=1
 fi
 if wanted wswan-usb; then
-    PC_END=4000 PC_SCRIPT="2000:pad=south+l 2100:lstick=1500,-900 2200:rstick=-2048,2047 2400:pad=east+up 3800:snap=usb" \
-        run wswan-usb "$kit/src" 'usb: the port is a host' 'back to the menu'
-fi
-if wanted wswan-card; then
-    # The save src/main.c writes as it comes: next to the file it opened, 512 bytes,
-    # SAVE_MAGIC then a run count at byte 8, and its exit function's last
-    # write on the way back. When your plugin saves something else, change
-    # save= and magic=, or check your own file in place of the last line.
-    save='/A first file.sav' magic=WSWAN__1
-    PC_END=1500 run wswan-nocard "$kit/src" 'back to the menu'
-    card "MS-DOS FAT32:MBRSPUD:fat32"
-    for n in 1 2; do
-        PC_CARD=$out/card-fat32.cdr PC_OPEN='/A first file.txt' PC_END=2500 run "wswan-card-$n" "$kit/src" 'back to the menu' "on_exit's function"
-    done
-    card_check fat32 "MS-DOS FAT32" 2 "$save" "$magic"
-fi
-if wanted wswan-open; then
-    card "MS-DOS FAT32:MBRSPUD:fat32"
-    PC_CARD=$out/card-fat32.cdr PC_OPEN="/A first file.txt" PC_END=2500 \
-        run wswan-open "$kit/src" 'back to the menu'
+    card "MS-DOS FAT32:MBRSPUD:wswanu" "$kit/test/ws/testrom.wsc=/Side.wsc"
+    PC_CARD=$out/card-wswanu.cdr PC_OPEN=/Side.wsc PC_END=6000 PC_SCRIPT="2500:pad=south+l 2700:lstick=1500,-900 3500:rstick=-2048,2047 4000:pad=east+up 5800:snap=usb" \
+        run wswan-usb "$kit/src" $wswan_defines 'usb: the port is a host' 'back to the menu'
 fi
 # ---- the examples ----
 # (left out with examples/: tools/new-plugin.py --examples keeps them)
