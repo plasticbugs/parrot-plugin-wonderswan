@@ -116,6 +116,7 @@ int main(int argc, char **argv) {
         memcpy(top + 0x10000 - bn, b, (size_t)bn);
         ws.boot = top;
     }
+    ws_color_start();
     ws_vid_init();
     ws_reset();
     if (!WS_MAME) ws_unit_defaults();

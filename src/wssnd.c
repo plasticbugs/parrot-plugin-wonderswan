@@ -33,6 +33,8 @@ static struct {
     uint32_t w, r;
 } S;
 
+static bool quiet;
+
 #define P ws.port
 
 void *ws_snd_state(uint32_t *size) {
@@ -45,6 +47,11 @@ void ws_snd_reset(void) {
     memset(&S, 0, sizeof S);
     S.cyc_q16 = q;
     S.len = S.span = q >> 16;
+}
+
+void ws_snd_quiet(bool on) {
+    quiet = on;
+    S.r = S.w;
 }
 
 void ws_snd_rate(uint32_t cycles_q16) {
@@ -118,8 +125,26 @@ static int32_t hyper(void) {
     return s >> 5;                                      // to the other channels' scale
 }
 
+static void sweep(int32_t k) {
+    S.sweep_t += k;
+    const int32_t every = 8192 * ((P[0x8D] & 31) + 1);
+    while (S.sweep_t >= every) {
+        S.sweep_t -= every;
+        const uint32_t f = (freq(2) + (uint32_t)(int32_t)(int8_t)P[0x8C]) & 0x7FF;
+        P[0x84] = (uint8_t)f;
+        P[0x85] = (uint8_t)(f >> 8);
+    }
+}
+
 static void WS_HOT run(int32_t n) {
     const uint32_t on = P[0x90];
+    if (quiet) {                                        // the sweep's pitch and the noise's register go on
+        if (P[0x91] & 0x09) {
+            if ((on & 0x44) == 0x44) sweep(n);
+            if ((on & 0x88) == 0x88 && P[0x8E] & 0x10) (void)run_noise(n);
+        }
+        return;
+    }
     while (n > 0) {
         const int32_t k = n < (int32_t)S.len ? n : (int32_t)S.len;
         if (P[0x91] & 0x09) {                           // the speaker's or the headphones' output is on
@@ -137,16 +162,7 @@ static void WS_HOT run(int32_t n) {
             }
             if (on & 4) {
                 a += run_wave(2, k) * vol(2);
-                if (on & 0x40) {
-                    S.sweep_t += k;
-                    const int32_t every = 8192 * ((P[0x8D] & 31) + 1);
-                    while (S.sweep_t >= every) {
-                        S.sweep_t -= every;
-                        const uint32_t f = (freq(2) + (uint32_t)(int32_t)(int8_t)P[0x8C]) & 0x7FF;
-                        P[0x84] = (uint8_t)f;
-                        P[0x85] = (uint8_t)(f >> 8);
-                    }
-                }
+                if (on & 0x40) sweep(k);
             }
             if (on & 8) a += (on & 0x80 ? run_noise(k) : run_wave(3, k)) * vol(3);
             S.acc += (int32_t)a;

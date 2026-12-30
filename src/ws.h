@@ -142,6 +142,7 @@ void ws_vid_frame(void);            // before a drawn frame's line 0
 #define WS_SND_MAX 512
 void ws_snd_reset(void);
 void ws_snd_rate(uint32_t cycles_q16);   // the CPU's cycles a sample
+void ws_snd_quiet(bool on);         // no samples are wanted: only what the program can see is kept
 void ws_snd_sync(void);             // up to the CPU's cycle, before a sound register changes
 void ws_snd_line(void);             // a line has ended
 int ws_snd_ready(void);             // samples made and not taken
