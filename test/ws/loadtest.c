@@ -21,6 +21,7 @@ int main(int argc, char **argv) {
         printf("%d size %u room %u mono %d crc %08X %s\n", r, g.size, g.room, g.mono, g.crc, r == LOAD_OK ? "" : argv[i]);
         fclose(f);
     }
+    free(m);
     printf("%d of %d didn't load\n", bad, argc - 1);
     return bad != 0;
 }

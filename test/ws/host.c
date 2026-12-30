@@ -270,5 +270,8 @@ int main(int argc, char **argv) {
     if (sum) printf("pictures %08X sound %08X memory %08X\n", sums[0], sums[1], crc(crc(0, ws.iram, sizeof ws.iram), sram, sram_n));
     if (stats) printf("%s: idle %.0f%%\n", rom, 100.0 * (ws.idle - idle0) / ((double)lines * WS_LINE_T));
     if (stats) printf("ports 00=%02X 60=%02X at %04X:%04X halted %d pictures seen %u\n", ws.port[0], ws.port[0x60], ws.s[CS], ws.ip, ws.halted, changes);
+    mc_script_free(&s);
+    free(sram);
+    free(r);
     return 0;
 }
