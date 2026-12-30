@@ -49,8 +49,8 @@ cvcart_features(wonderswan PADS PSRAM CARD)
 
 # The plugin (docs/plugin-rules.md): the ID is yours for good; the version
 # is the release's tag without its v.
-cvcart_plugin(wonderswan ID parrotcart.wonderswan NAME "WonderSwan" VERSION 0.1.0 BY "Parrot Cart"
+cvcart_plugin(wonderswan ID parrotcart.wonderswan NAME "WonderSwan" VERSION 0.1.1 BY "Parrot Cart"
               ICON src/icon.txt README CART-README.md FILE WSWAN.CVP
-              HOME /WonderSwan OPENS .wsc .ws FILE_ICON src/file_icon.txt)
+              HOME /WonderSwan OPENS .wsc .ws .zip FILE_ICON src/file_icon.txt)
 set_property(TARGET wonderswan APPEND PROPERTY LINK_DEPENDS
              ${CMAKE_CURRENT_SOURCE_DIR}/src/icon.txt ${CMAKE_CURRENT_SOURCE_DIR}/src/file_icon.txt)
