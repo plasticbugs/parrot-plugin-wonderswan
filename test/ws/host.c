@@ -108,6 +108,7 @@ int main(int argc, char **argv) {
     uint8_t *r = load(rom, &n);
     static uint8_t sram[0x80000], top[0x10000];
     static uint16_t eep[1024];
+    memset(eep, 0xFF, sizeof eep);                      // (as a new chip)
     if (!ws_open(r, (uint32_t)n, sram, sizeof sram, eep, !mono)) { fprintf(stderr, "%s: not a game\n", rom); return 1; }
     if (boot) {
         long bn;

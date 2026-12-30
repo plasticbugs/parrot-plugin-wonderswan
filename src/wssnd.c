@@ -243,6 +243,7 @@ uint8_t ws_snd_in(uint32_t p) {
     case 0x96: case 0x97: case 0x98: case 0x99: case 0x9A: case 0x9B: return 0;
     case 0x92: ws_snd_sync(); return (uint8_t)S.lfsr;
     case 0x93: ws_snd_sync(); return (uint8_t)(S.lfsr >> 8);
+    case 0x8E: return P[0x8E] & 0x17;                   // (bit 3 only resets)
     default: return P[p];
     }
 }

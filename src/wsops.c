@@ -337,6 +337,10 @@ static int32_t WS_HOT __attribute__((noinline)) loop_turn(ws_t *c, const uint8_t
 #define ARGS    ws_t *c, const uint8_t *pc, int32_t icount, const uint32_t *bp
 #define GO()    do { TRACE(); const uint32_t op_ = *pc++; TAIL c->op[op_](c, pc, icount, bp); } while (0)
 #define NEXT    do { if (icount <= 0) JUMP(out); GO(); } while (0)
+// After a segment register is loaded no interrupt comes in before the next
+// instruction (a program sets SS, then SP). They come in between slices,
+// so the next one runs in this slice, whatever is left of it.
+#define NEXT_ANYWAY do { if (bp != c->base) NEXT; GO(); } while (0)
 #define JUMP(f) TAIL f(c, pc, icount, bp)
 #define TRAP(n) do { c->arg = (n); JUMP(trap); } while (0)
 #if defined(__clang__)
@@ -428,6 +432,7 @@ static inline uint32_t cost_rep(uint32_t op) {          // a repeated instructio
     case 0xAA: return 3;
     case 0xAC: return 3;
     case 0xAE: return 4;
+    case 0x6E: return 7;
     default: return 6;
     }
 }
@@ -487,10 +492,10 @@ FN(after_out) {                                         // a bank may have chang
     NEXT;
 }
 #define IN8(p)   do { const uint32_t t_ = (p); icount -= 6; SAVE(); B(0) = ws_in(t_); LOAD(); NEXT; } while (0)
-#define IN16(p)  do { const uint32_t t_ = (p); icount -= 6; SAVE(); uint32_t v_ = ws_in(t_); v_ |= (uint32_t)ws_in(t_ + 1) << 8; \
+#define IN16(p)  do { const uint32_t t_ = (p); icount -= 6 + (int32_t)(t_ & 1); SAVE(); uint32_t v_ = ws_in(t_); v_ |= (uint32_t)ws_in(t_ + 1) << 8; \
         W(0) = (uint16_t)v_; LOAD(); NEXT; } while (0)
 #define OUT8(p)  do { const uint32_t t_ = (p); icount -= 6; SAVE(); ws_out(t_, B(0)); LOAD(); JUMP(after_out); } while (0)
-#define OUT16(p) do { const uint32_t t_ = (p); icount -= 6; SAVE(); ws_out(t_, B(0)); ws_out(t_ + 1, B(1)); LOAD(); JUMP(after_out); } while (0)
+#define OUT16(p) do { const uint32_t t_ = (p); icount -= 6 + (int32_t)(t_ & 1); SAVE(); ws_out(t_, B(0)); ws_out(t_ + 1, B(1)); LOAD(); JUMP(after_out); } while (0)
 
 ALU_ROW(0, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05)
 ALU_ROW(1, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D)
@@ -504,9 +509,9 @@ OP(0x06) icount -= 2; PUSHN(c->s[ES]); }
 OP(0x0E) icount -= 2; PUSHN(c->s[CS]); }
 OP(0x16) icount -= 2; PUSHN(c->s[SS]); }
 OP(0x1E) icount -= 2; PUSHN(c->s[DS]); }
-OP(0x07) icount -= 3; POP(t); SETSEG(ES, t); NEXT; }
-OP(0x17) icount -= 3; POP(t); SETSEG(SS, t); NEXT; }
-OP(0x1F) icount -= 3; POP(t); SETSEG(DS, t); NEXT; }
+OP(0x07) icount -= 3; POP(t); SETSEG(ES, t); NEXT_ANYWAY; }
+OP(0x17) icount -= 3; POP(t); SETSEG(SS, t); NEXT_ANYWAY; }
+OP(0x1F) icount -= 3; POP(t); SETSEG(DS, t); NEXT_ANYWAY; }
 OP(0x26) c->arg = c->base[ES]; JUMP(prefix); }
 OP(0x2E) c->arg = c->base[CS]; JUMP(prefix); }
 OP(0x36) c->arg = c->base[SS]; JUMP(prefix); }
@@ -586,8 +591,9 @@ OP(0x6C) {
             break;
         case 0x6E:
             SAVE();
-            t = rd8(SEGA(DS, c->r.w[SI]));
-            if (w) t |= rd8(SEGA(DS, c->r.w[SI] + 1)) << 8;
+            ea = SEGA(DS, c->r.w[SI]);
+            t = rd8(ea);
+            if (w) t |= rd8(SEGA(DS, c->r.w[SI] + 1)) << 8, c->icount -= (int32_t)((ea & 1) + (c->r.w[DX] & 1u));
             ws_out(c->r.w[DX], (uint8_t)t);
             if (w) ws_out(c->r.w[DX] + 1u, (uint8_t)(t >> 8));
             LOAD();
@@ -696,7 +702,7 @@ OP(0x8E) mn = c->mr[*pc].rg;
         if (*pc >= 0xC0) { pc++; icount -= 2; t = W(MRM16); } else { EA(); LIN(); ODD(); icount -= 3; t = rd16(ea); }
         SETSEG(MREG16 >> 1 & 3, t);
         if ((MREG16 >> 1 & 3) == CS) { icount += IP() & 1; SETPC(IP()); }
-        NEXT;
+        NEXT_ANYWAY;
 }
 OP(0x8F) mn = c->mr[*pc].rg;
         POP(t);
@@ -913,6 +919,7 @@ OP(0xF2) {                                 // REP: the turns that fit the slice,
                 break;
             case 0x6E:
                 c->icount = left;
+                if (w) c->icount -= (int32_t)((sa & 1) + (c->r.w[DX] & 1u));
                 ws_out(c->r.w[DX], (uint8_t)rd8(sa));
                 if (w) ws_out(c->r.w[DX] + 1u, (uint8_t)rd8((sa + 1) & 0xFFFFF));
                 left = c->icount;

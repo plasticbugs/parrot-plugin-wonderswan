@@ -240,7 +240,7 @@ uint8_t WS_HOT ws_in(uint32_t p) {
     case 0xB1: return 0xFF;
     case 0xB3: return P[0xB3] & 0x80 ? (uint8_t)((P[0xB3] & 0xC0) | 4) : (uint8_t)(P[0xB3] & 0xC0);
     case 0xB5: return (uint8_t)((P[0xB5] & 0x70) | key_lines());
-    case 0xB7: return 0;
+    case 0xB6: case 0xB7: return 0;                     // (write only)
     case 0xBA: return (uint8_t)ws.ieep_data;
     case 0xBB: return (uint8_t)(ws.ieep_data >> 8);
     case 0xBE: return (uint8_t)((P[0xBE] & 0x80) | 3);
