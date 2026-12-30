@@ -160,6 +160,23 @@ good = [(struct.unpack_from('<I', d, k + 8)[0], k) for k in (0, half) if d[k:k +
 sys.exit(not good or struct.unpack_from('<H', d, max(good)[1] + 512 + 0x1000)[0] != int(sys.argv[2]))
 PY
     done
+    # its newest copy spoiled, as a power cut would: the one before it is used, which had 1 start, so 2 again
+    [ -n "$skip" ] || "$py" -I - "$out/card/WonderSwan/Test one.sav" <<'PY'
+import struct, sys
+d = bytearray(open(sys.argv[1], 'rb').read())
+half = len(d) // 2
+k = max((struct.unpack_from('<I', d, k + 8)[0], k) for k in (0, half))[1]
+d[k + 512 + 0x1000] ^= 0xFF
+open(sys.argv[1], 'wb').write(d)
+PY
+    run wswan-card-folder-cut "$kit/src" $wswan_defines --card "$out/card" --open 'WonderSwan/Test one.ws' --ms 6000
+    [ -n "$skip" ] || "$py" -I - "$out/card/WonderSwan/Test one.sav" <<'PY' || fail "a spoiled save didn't fall back to the copy before it"
+import struct, sys
+d = open(sys.argv[1], 'rb').read()
+half = len(d) // 2
+k = max((struct.unpack_from('<I', d, k + 8)[0], k) for k in (0, half))[1]
+sys.exit(struct.unpack_from('<H', d, k + 512 + 0x1000)[0] != 2)
+PY
     run wswan-side-folder "$kit/src" $wswan_defines --card "$out/card" --open WonderSwan/Side.wsc --ms 6000
     expect 'note "WonderSwan [0-9]+/s' 'back to the menu'
 fi
