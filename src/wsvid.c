@@ -18,7 +18,7 @@
 
 static uint32_t SPREAD[256][2];     // a bit plane's byte as 8 pixels, a byte each, the leftmost first
 static uint8_t REV[256];
-static uint8_t pal15[256];          // each palette place's console colour
+static uint8_t pal15[256] __attribute__((aligned(4)));          // each palette place's console colour
 static uint32_t pal_seen[128];      // the palettes pal15 was made from
 static uint8_t pal_mode;
 
@@ -42,8 +42,10 @@ void ws_vid_frame(void) {
 
 static uint32_t shade_of(uint32_t n) { return P[0x1C + (n >> 1 & 3)] >> (n & 1 ? 4 : 0) & 15; }
 
-static void WS_HOT palettes(void) {
+static void __attribute__((noinline)) WS_HOT palettes(void) {
     if (P[0x60] & 0x80) {
+        if (!ws.pal_new && pal_mode == 1) return;
+        ws.pal_new = 0;
         const uint32_t *now = (const uint32_t *)(const void *)(ws.iram + 0xFE00);
         uint32_t *seen = pal_seen;
         const bool all = pal_mode != 1;
@@ -70,10 +72,12 @@ static inline void tile_row(uint32_t mode, uint32_t tile, uint32_t row, uint32_t
     if (mode & 2) {                                     // 4 bits a pixel
         const uint8_t *q = ws.iram + ((0x4000 + (tile << 5) + (row << 2)) & 0xFFFF);
         if (mode & 1) {                                 // two pixels a byte
-            uint8_t b8[8];
-            for (int i = 0; i < 4; i++) b8[2 * i] = q[i] >> 4, b8[2 * i + 1] = q[i] & 15;
-            memcpy(&lo, b8, 4);
-            memcpy(&hi, b8 + 4, 4);
+            const uint32_t w = *(const uint32_t *)(const void *)q;
+            uint32_t a4 = w & 0xFFFF, b4 = w >> 16;
+            a4 = (a4 | a4 << 8) & 0x00FF00FF;
+            b4 = (b4 | b4 << 8) & 0x00FF00FF;
+            lo = (a4 >> 4 & 0x000F000F) | (a4 & 0x000F000F) << 8;
+            hi = (b4 >> 4 & 0x000F000F) | (b4 & 0x000F000F) << 8;
             if (flip) {
                 const uint32_t t = __builtin_bswap32(lo);
                 lo = __builtin_bswap32(hi);
@@ -122,7 +126,7 @@ static inline void put(uint8_t *at, uint32_t v, uint32_t m, uint32_t pal) {
 }
 
 // one of the two screens: mark, where it covers
-static void WS_HOT screen(uint32_t mode, uint32_t map, uint32_t sx, uint32_t sy, uint8_t *line, uint8_t *mark) {
+static inline __attribute__((always_inline)) void screen_in(uint32_t mode, uint32_t map, uint32_t sx, uint32_t sy, uint8_t *line, uint8_t *mark) {
     const uint8_t *const row = ws.iram + map + ((sy >> 3) << 6);
     uint32_t col = sx >> 3;
     const uint32_t fine = sy & 7, banks = P[0x60] & 0x80;
@@ -143,6 +147,10 @@ static void WS_HOT screen(uint32_t mode, uint32_t map, uint32_t sx, uint32_t sy,
             ((u32u *)(void *)d)[1] = hi | pal;
             if (mark) ((u32u *)(void *)(mark + (d - line)))[0] = ((u32u *)(void *)(mark + (d - line)))[1] = ~0u;
         } else {
+            if (!(lo | hi)) {
+                if (mark) ((u32u *)(void *)(mark + (d - line)))[0] = ((u32u *)(void *)(mark + (d - line)))[1] = 0;
+                continue;
+            }
             const uint32_t ml = solid(lo), mh = solid(hi);
             put(d, lo, ml, pal);
             put(d + 4, hi, mh, pal);
@@ -151,7 +159,22 @@ static void WS_HOT screen(uint32_t mode, uint32_t map, uint32_t sx, uint32_t sy,
     }
 }
 
-static void WS_HOT sprites(uint32_t y, uint32_t mode, uint8_t *line, const uint8_t *cover) {
+static void __attribute__((noinline)) WS_HOT screen_planar(uint32_t map, uint32_t sx, uint32_t sy, uint8_t *line, uint8_t *mark) {
+    screen_in(2, map, sx, sy, line, mark);
+}
+static void __attribute__((noinline)) WS_HOT screen_packed(uint32_t map, uint32_t sx, uint32_t sy, uint8_t *line, uint8_t *mark) {
+    screen_in(3, map, sx, sy, line, mark);
+}
+static void __attribute__((noinline)) WS_HOT screen_2bit(uint32_t mode, uint32_t map, uint32_t sx, uint32_t sy, uint8_t *line, uint8_t *mark) {
+    screen_in(mode & 1, map, sx, sy, line, mark);
+}
+static void WS_HOT screen(uint32_t mode, uint32_t map, uint32_t sx, uint32_t sy, uint8_t *line, uint8_t *mark) {
+    if (mode == 2) screen_planar(map, sx, sy, line, mark);
+    else if (mode == 3) screen_packed(map, sx, sy, line, mark);
+    else screen_2bit(mode, map, sx, sy, line, mark);
+}
+
+static void __attribute__((noinline)) WS_HOT sprites(uint32_t y, uint32_t mode, uint8_t *line, const uint8_t *cover) {
     // the ones on this line, the first 32 of them; then drawn the last first
     uint8_t on[32];
     uint32_t n = 0;
@@ -262,11 +285,11 @@ void WS_HOT ws_draw_line(int yy, uint8_t *out) {
         }
     }
     if (spr) sprites(y, mode, line, covers ? cover : NULL);
-    for (uint32_t i = 0; i < WS_W; i += 4) {
-        out[i] = pal15[line[i]];
-        out[i + 1] = pal15[line[i + 1]];
-        out[i + 2] = pal15[line[i + 2]];
-        out[i + 3] = pal15[line[i + 3]];
+    const uint32_t *from = (const uint32_t *)(const void *)line;
+    uint32_t *to = (uint32_t *)(void *)out;             // (out is on a word)
+    for (uint32_t i = WS_W / 4; i; i--) {
+        const uint32_t v = *from++;
+        *to++ = pal15[v & 255] | (uint32_t)pal15[v >> 8 & 255] << 8 | (uint32_t)pal15[v >> 16 & 255] << 16 | (uint32_t)pal15[v >> 24] << 24;
     }
 }
 

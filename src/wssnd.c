@@ -35,6 +35,11 @@ static struct {
 
 #define P ws.port
 
+void *ws_snd_state(uint32_t *size) {
+    *size = sizeof S;
+    return &S;
+}
+
 void ws_snd_reset(void) {
     const uint32_t q = S.cyc_q16 ? S.cyc_q16 : 518u << 16;
     memset(&S, 0, sizeof S);
@@ -212,6 +217,7 @@ void WS_HOT ws_snd_out(uint32_t p, uint8_t v) {
 uint8_t ws_snd_in(uint32_t p) {
     switch (p) {
     case 0x91: return (uint8_t)((P[0x91] & 0x0F) | 0x80);   // headphones are in: the Hyper Voice plays there
+    case 0x96: case 0x97: case 0x98: case 0x99: case 0x9A: case 0x9B: return 0;
     case 0x92: ws_snd_sync(); return (uint8_t)S.lfsr;
     case 0x93: ws_snd_sync(); return (uint8_t)(S.lfsr >> 8);
     default: return P[p];

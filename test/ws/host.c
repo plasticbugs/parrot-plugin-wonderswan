@@ -30,6 +30,9 @@ uint8_t *load(const char *path, long *n) {
     return p;
 }
 
+#ifndef PIXLATE
+#define PIXLATE 0
+#endif
 static FILE *trace;
 static int tracing;
 static bool handoff;
@@ -75,7 +78,7 @@ static void ppm(const char *path, const uint32_t *px, int w, int h, int turn) {
 }
 
 int main(int argc, char **argv) {
-    const char *rom = NULL, *boot = NULL, *script = NULL, *dumpf = NULL, *pixf = NULL, *tracef = NULL, *wavf = NULL, *prefix = NULL, *shots = NULL;
+    const char *rom = NULL, *boot = NULL, *script = NULL, *dumpf = NULL, *pixf = NULL, *tracef = NULL, *wavf = NULL, *prefix = NULL, *shots = NULL, *statef = NULL;
     uint32_t frames = 600, pixevery = 60, tfrom = 0, tto = 0;
     bool mono = false, stats = false, tms = false;
     int mash = -1;
@@ -92,6 +95,7 @@ int main(int argc, char **argv) {
         else if (ARG("-wav")) wavf = argv[++i];
         else if (ARG("-ppm")) prefix = argv[++i];
         else if (ARG("-shots")) shots = argv[++i];
+        else if (ARG("-state")) statef = argv[++i];
         else if (ARG("-mash")) mash = atoi(argv[++i]);
         else if (!strcmp(a, "-mono")) mono = true;
         else if (!strcmp(a, "-stats")) stats = true;
@@ -114,6 +118,8 @@ int main(int argc, char **argv) {
     }
     ws_vid_init();
     ws_reset();
+    if (!WS_MAME) ws_unit_defaults();
+    ws.rtc_secs = 86400u * 9000;                        // (a day in 2024)
     if (wavf) ws_snd_rate((uint32_t)(3072000.0 / 24000 * 65536));
     FILE *dump = dumpf ? fopen(dumpf, "wb") : NULL, *pix = pixf ? fopen(pixf, "wb") : NULL, *wav = wavf ? fopen(wavf, "wb") : NULL;
     if (tracef) trace = fopen(tracef, "w");
@@ -122,7 +128,7 @@ int main(int argc, char **argv) {
     if (mc_script_load(script, &s)) { perror(script); return 2; }
     static uint32_t fb[2][WS_W * WS_H];
     unsigned hx = 0, hy = 0, hb = 0;
-    uint32_t f = 0;
+    uint32_t f = 0, changes = 0;
     uint64_t lines = 0;
     int cur = 0;
     long wavn = 0;
@@ -136,7 +142,7 @@ int main(int argc, char **argv) {
         lines++;
         const bool end = ws.line == 0;
         if (y < WS_H) {
-            static uint8_t out[WS_W];
+            static uint8_t out[WS_W] __attribute__((aligned(4)));
             ws_draw_line(y, out);
             const uint8_t *p = ws_vid_places();
             for (int x = 0; x < WS_W; x++) {
@@ -156,7 +162,7 @@ int main(int argc, char **argv) {
         }
         if (!end) continue;
         f++;
-        if (pix && f % pixevery == 0) mc_pix(pix, f, WS_W, WS_H, fb[cur ^ 1]);
+        if (pix && f % pixevery == 0) mc_pix(pix, f, WS_W, WS_H, fb[cur ^ PIXLATE]);
         if (shots && prefix) {
             for (const char *q = shots; q && *q; q = strchr(q, ',') ? strchr(q, ',') + 1 : NULL)
                 if ((uint32_t)atoi(q) == f) {
@@ -165,6 +171,7 @@ int main(int argc, char **argv) {
                     ppm(path, fb[cur], WS_W, WS_H, ws.vertical);
                 }
         }
+        changes += memcmp(fb[0], fb[1], sizeof fb[0]) != 0;
         cur ^= 1;
         for (int i = 0; i < s.n; i++)
             if (s.ev[i].frame == f) {
@@ -203,6 +210,16 @@ int main(int argc, char **argv) {
             mc_bytes(dump, &cy, 8);
         }
     }
+    if (statef) {                                       // for bench.c: the machine as it is at the end
+        FILE *o = fopen(statef, "wb");
+        uint32_t k;
+        const void *snd = ws_snd_state(&k);
+        fwrite(snd, 1, k, o);
+        fwrite((const uint8_t *)&ws + WS_STATE_AT, 1, WS_STATE_SIZE, o);
+        fwrite(sram, 1, 0x8000, o);
+        fwrite(eep, 1, sizeof eep, o);
+        fclose(o);
+    }
     if (dump) fclose(dump);
     if (pix) fclose(pix), mc_pix_rot(pixf, 0, 0, 0);
     if (trace) fclose(trace);
@@ -214,5 +231,6 @@ int main(int argc, char **argv) {
         fclose(wav);
     }
     if (stats) printf("%s: idle %.0f%%\n", rom, 100.0 * (ws.idle - idle0) / ((double)lines * WS_LINE_T));
+    if (stats) printf("ports 00=%02X 60=%02X at %04X:%04X halted %d pictures seen %u\n", ws.port[0], ws.port[0x60], ws.s[CS], ws.ip, ws.halted, changes);
     return 0;
 }

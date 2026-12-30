@@ -21,6 +21,7 @@ void WS_HOT ws_remap(void) {
     ws.page[2] = ws.rom + ((uint32_t)P[0xC2] << 16 & ws.rom_mask) - 0x20000;
     ws.page[3] = ws.rom + ((uint32_t)P[0xC3] << 16 & ws.rom_mask) - 0x30000;
     for (uint32_t p = 4; p < 16; p++) ws.page[p] = ws.rom + (((uint32_t)P[0xC0] << 20 | p << 16) & ws.rom_mask) - (p << 16);
+    ws.pal_new = 1;
     if (ws.boot && !(P[0xA0] & 1)) ws.page[15] = ws.boot - 0xF0000;
 }
 
@@ -59,7 +60,13 @@ static void __attribute__((noinline)) flash_write(uint32_t a, uint32_t v) {
 }
 
 void WS_HOT ws_write_slow(uint32_t a, uint32_t v) {
-    if (a >= 0x20000 || a < 0x10000) return;            // ROM, or no RAM there
+    if (a >= 0x20000) return;                           // ROM
+    if (a < 0x10000) {                                  // the Color's palettes, or no RAM there
+        if (a < WS_PALS || !ws.color) return;
+        ws.iram[a] = (uint8_t)v;
+        ws.pal_new = 1;
+        return;
+    }
     if (ws.wwitch && P[0xCE] & 1) {
         flash_write(a, v);
         return;
@@ -171,6 +178,7 @@ static void gdma(void) {
     const uint32_t step = P[0x48] & 0x40 ? 0xFFFFFFFEu : 2;
     if (!n) return;
     ws.icount -= 5 + (int32_t)n;
+    ws.pal_new = 1;
     for (uint32_t i = n; i; i -= 2) {
         const uint8_t *q = ws.page[src >> 16] + src;
         ws.iram[dst] = q[0];
@@ -250,7 +258,7 @@ void WS_HOT ws_out(uint32_t p, uint8_t v) {
     case 0x52:
         if (v & 0x80 && !(was & 0x80)) ws.sdma_t = 0;
         break;
-    case 0x60: ws.iram_top = ws.color ? 0x10000 : 0x4000; break;
+    case 0x60: ws.iram_top = ws.color ? WS_PALS : 0x4000; break;
     case 0xA0: P[0xA0] = (uint8_t)(v | (was & 1)); ws_remap(); break;
     case 0xA2:
         if (v & 1 && !(was & 1)) ws.htimer = (uint16_t)(P[0xA4] | P[0xA5] << 8);
@@ -335,12 +343,23 @@ bool WS_HOT ws_line(void) {
     const uint32_t line = ws.line, y = WS_MAME ? (line ? line : WS_LINES) - 1 : line;    // (MAME's events come a line late)
     if (y == P[0x03]) irq_raise(WS_INT_LINE);
     if (y == WS_H) {
+#if WS_MAME                                             // (MAME shows the sprites of the frame before)
+        static uint8_t later[512], later_n;
+        uint8_t held[512];
+        const uint8_t held_n = later_n;
+        memcpy(held, later, sizeof held);
+#endif
         ws.spr_n = P[0x06] > 128 ? 128 : P[0x06];
         const uint32_t base = (P[0x04] & (P[0x60] & 0x80 ? 0x3Fu : 0x1Fu)) << 9;
         for (uint32_t i = 0; i < ws.spr_n; i++) {
             const uint32_t *const from = (const uint32_t *)(const void *)(ws.iram + base + ((P[0x05] + i) & 127) * 4);
             ((uint32_t *)(void *)ws.spr)[i] = *from;
         }
+#if WS_MAME
+        for (int i = 0; i < 512; i++) { const uint8_t v = ws.spr[i]; ws.spr[i] = held[i]; later[i] = v; }
+        later_n = ws.spr_n;
+        ws.spr_n = held_n;
+#endif
         irq_raise(WS_INT_VBLANK);
         if (P[0xA2] & 4 && ws.vtimer) {
             if (--ws.vtimer == 0) {
@@ -421,15 +440,41 @@ bool ws_open(const uint8_t *rom, uint32_t rom_size, uint8_t *sram, uint32_t sram
 void ws_reset(void) {
     memset(ws.iram, 0, sizeof ws.iram);
     memset(ws.port, 0, sizeof ws.port);
-    ws.iram_top = ws.color ? 0x10000 : 0x4000;
+    ws.iram_top = ws.color ? WS_PALS : 0x4000;
     P[0xC0] = P[0xC1] = P[0xC2] = P[0xC3] = 0xFF;
     ws.sram_lo = ~0u;
     ws.sram_hi = 0;
     ws_flags_set(0xF002);
-    ws.r.w[RZERO] = 0;
+    memset(ws.r.w, 0, sizeof ws.r.w);
+    memset(ws.s, 0, sizeof ws.s);
+    memset(ws.base, 0, sizeof ws.base);
     ws_snd_reset();
     ws_cpu_init();
-    ws_remap();
     ws.s[CS] = 0xFFFF;
     ws.base[CS] = 0xFFFF0;
+    if (!ws.boot) {                                     // as the boot ROM jumps to the cartridge
+        static const uint8_t COLOR[][2] = {{0x14, 0x01}, {0x60, 0x0A}, {0xA0, 0x87}, {0xB5, 0x40}, {0xBC, 0x42}, {0xBD, 0x14}, {0xBE, 0x80}};
+        static const uint8_t MONO[][2] = {
+            {0x14, 0x01}, {0x16, 0x9E}, {0x17, 0x9B}, {0x1C, 0x20}, {0x1D, 0x64}, {0x1E, 0xA8}, {0x1F, 0xFC}, {0x21, 0x70},
+            {0x23, 0x50}, {0x25, 0x40}, {0x27, 0x30}, {0x29, 0x20}, {0x2B, 0x10}, {0x30, 0x30}, {0x31, 0x75}, {0x80, 0xE6},
+            {0x81, 0x07}, {0x82, 0xE6}, {0x83, 0x07}, {0xA0, 0x85}, {0xB5, 0x40}, {0xBA, 0x01}, {0xBC, 0x7F}, {0xBD, 0x01}, {0xBE, 0x80}};
+        if (ws.color) for (uint32_t i = 0; i < sizeof COLOR / 2; i++) P[COLOR[i][0]] = COLOR[i][1];
+        else for (uint32_t i = 0; i < sizeof MONO / 2; i++) P[MONO[i][0]] = MONO[i][1];
+        if (ws.color) memset(ws.iram + 0xFE00, 0xFF, 0x200);
+        static const uint16_t RC[8] = {0xFF87, 0, 1, 0x43, 0x2000, 0, 0x435, 0x40B}, RM[8] = {0xFF85, 0, 1, 0x40, 0x2000, 0, 0x23D, 0x40D};
+        memcpy(ws.r.w, ws.color ? RC : RM, sizeof RC);
+        ws.s[DS] = ws.color ? 0xFE00 : 0xFF00;
+        ws.base[DS] = (uint32_t)ws.s[DS] << 4;
+        ws_flags_set(ws.color ? 0xF086 : 0xF082);
+        ws.line = ws.color ? 66 : 88;
+    }
+    ws_remap();
+}
+
+// The unit's EEPROM as its owner may have left it: the name games show
+// (0 a space, 1-10 the digits, 11-36 the letters), and the birthday.
+void ws_unit_defaults(void) {
+    static const uint8_t OWNER[24] = {33, 25, 24, 14, 15, 28, 29, 33, 11, 24, 0, 0, 0, 0, 0, 0, 0x20, 0x00, 0x01, 0x01, 1, 1, 0, 0};
+    memset(ws.ieep, 0, sizeof ws.ieep);
+    memcpy((uint8_t *)ws.ieep + 0x60, OWNER, sizeof OWNER);
 }
