@@ -45,21 +45,25 @@ enum {
     WS_START = 0x200, WS_A = 0x400, WS_B = 0x800,
 };
 
+// a ModRM byte, as two words. ad: the address's two registers (byte offsets
+// in r), bits 16-19 its segment (a byte offset in base), bit 24 two registers
+// (a cycle more), bits 25-26 the displacement's bytes. rg: the byte offsets
+// in r of its reg8, reg16, rm8 and rm16.
 typedef struct {
-    // ---- where things are (not in a saved state) ----
-    const uint8_t *loop_pc;         // the last short jump back went here
-    const uint8_t *page[16];        // each 64K of the bus, less its own address: page[a >> 16][a]
-    uint8_t *sram;                  // the cartridge's RAM, or NULL
-    const uint8_t *rom;
-    uint16_t *ceep;                 // the cartridge's EEPROM, or NULL
-    const uint8_t *boot;            // 64K: the ROM's top page with a boot ROM over its end, until port A0 bit 0, or NULL
-    // ---- the CPU (a saved state is from here to the end) ----
+    uint32_t ad, rg;
+} ws_mr_t;
+typedef struct ws ws_t;
+typedef void (*ws_op_t)(ws_t *c, const uint8_t *pc, int32_t icount, const uint32_t *bp);
+
+struct ws {
+    // ---- the CPU (first, so an instruction's code reaches it in one load) ----
     union {
         uint16_t w[10];             // w[RZERO] is always 0: an address with one register or none
         uint8_t b[20];
     } r;
     uint16_t s[4];                  // ES CS SS DS
     uint32_t base[4];               // each one << 4
+    uint32_t iram_top;              // writes below this go to the internal RAM: 0x4000 or WS_PALS
     uint32_t cf;                    // carry: 0 or 1
     int32_t res;                    // zero: (uint16_t)res == 0; sign: res < 0; parity: bits 0-7 ^ bits 16-23
     uint32_t of;                    // overflow: bit 15 ^ bit 16
@@ -76,12 +80,25 @@ typedef struct {
     int32_t loop_icount;
     uint8_t loop_ok;
     uint8_t color;                  // a WonderSwan Color (or a SwanCrystal)
-    uint32_t iram_top;              // writes below this go to the internal RAM: 0x4000 or WS_PALS
+
+    // ---- where things are (not in a saved state) ----
+    const uint8_t *csb;             // the bus's page of the running code: pc - csb is IP
+    uint32_t pbase[4];              // the segments under a prefix: all the one it names
+    uint32_t ea, arg;               // to the CPU's rarer parts
+    const uint8_t *loop_pc, *loop_end;   // the last short jump back went here, from there
+    const uint8_t *page[17];        // each 64K of the bus, less its own address: page[a >> 16][a]; past the end the first again
+    ws_op_t op[256];
+    ws_mr_t mr[256];
+    uint8_t *sram_w;                // the bank of the cartridge's RAM at 10000, less that
+    uint32_t sram_win;              // the bytes of it that writes go straight to, or 0
+    uint8_t *sram;                  // the cartridge's RAM, or NULL
+    const uint8_t *rom;
+    uint16_t *ceep;                 // the cartridge's EEPROM, or NULL
+    const uint8_t *boot;            // 64K: the ROM's top page with a boot ROM over its end, until port A0 bit 0, or NULL
 
     // ---- the rest ----
     uint32_t sram_mask;             // its size - 1
     uint8_t sram_dirty;             // written since the plugin last looked
-    uint32_t sram_lo, sram_hi;      // the bytes written
     uint32_t rom_mask;              // its size - 1 (a power of two)
     uint8_t wwitch;                 // a WonderWitch cartridge: its ROM is a flash the program writes
     uint8_t flash_state, flash_bypass;
@@ -107,8 +124,20 @@ typedef struct {
     uint8_t pal_new;                // the Color's palettes were written since the last line drawn
     uint32_t idle;                  // cycles taken at once in wait loops and HALT
     uint8_t iram[0x10000 + 4];
-} ws_t;
+};
 extern ws_t ws;
+
+#ifdef WS_TRACE                         // the tests': each instruction before it runs
+void ws_trace(uint32_t cs, uint32_t ip, const uint8_t *pc, int32_t left);
+#endif
+
+// 4 when the last result's low byte (bits 0-7 ^ bits 16-23) is even, or 0
+static inline uint32_t ws_parity(int32_t res) {
+    uint32_t x = (uint32_t)(res ^ res >> 16);
+    x ^= x >> 4;
+    return (0x9669u >> (x & 15) & 1) << 2;
+}
+
 
 // ---- ws.c ----
 // rom: a power of two bytes; sram: room for the cartridge's RAM, or NULL
@@ -122,15 +151,21 @@ uint8_t ws_in(uint32_t port);
 void ws_out(uint32_t port, uint8_t v);
 void ws_remap(void);                // page[] again (after a state is read)
 void ws_write_slow(uint32_t a, uint32_t v);
-// a saved state: the machine from r on, then the sound; ws_remap() after loading
-#define WS_STATE_AT   offsetof(ws_t, r)
-#define WS_STATE_SIZE (offsetof(ws_t, iram) + sizeof ws.iram - WS_STATE_AT)
+// A saved state is ws up to WS_STATE_1 and from WS_STATE_2 on, then the
+// sound's (ws_snd_state). ws_remap() after loading.
+#define WS_STATE_1    (offsetof(ws_t, color) + 1)
+#define WS_STATE_2    offsetof(ws_t, sram_mask)
+#define WS_STATE_N2   (offsetof(ws_t, iram) + sizeof ws.iram - WS_STATE_2)
 void ws_flags_set(uint32_t psw);
 uint32_t ws_flags(void);
 
 // ---- wscpu.c ----
 void ws_cpu_run(int32_t cycles);    // adds cycles and runs until they're used
 void ws_cpu_init(void);
+
+// ---- wsops.c ----
+extern const ws_op_t ws_ops[256];
+void ws_op_irq(ws_t *c, const uint8_t *pc, int32_t icount, const uint32_t *bp);   // the waiting interrupt, then as ws_ops
 
 // ---- wsvid.c ----
 // one line of 224 of the console's colours (1-15)

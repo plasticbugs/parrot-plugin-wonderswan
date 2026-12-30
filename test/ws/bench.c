@@ -26,6 +26,9 @@
 uint8_t bench_state[110000] = {1};
 uint32_t pictures, frames, bench_idle, forced, draw_us, band_us, base_us, bench_late;
 static uint8_t list[NESCV_LIST_MAX];
+#ifndef BENCH_SRAM
+#define BENCH_SRAM 0
+#endif
 static uint8_t sram[0x8000];
 static uint16_t eep[1024];
 void __attribute__((noinline)) bench_mark(void) { __asm volatile(""); }
@@ -34,7 +37,7 @@ uint32_t game_us(void) { return bench_us(); }
 int main(void) {
     ws_color_start();
     ws_vid_init();
-    ws_open((const uint8_t *)0x11000000, BENCH_ROM, sram, sizeof sram, eep, true);
+    ws_open((const uint8_t *)0x11000000, BENCH_ROM, BENCH_SRAM ? (uint8_t *)0x11000000 + BENCH_ROM : sram, BENCH_SRAM ? BENCH_SRAM : sizeof sram, eep, true);   // (a big one is in the PSRAM, after the ROM)
     ws_reset();
     game_start(BENCH_VIEW, BENCH_SAMPLES);
     uint32_t k;
@@ -42,8 +45,10 @@ int main(void) {
     const uint8_t *q = bench_state;
     memcpy(snd, q, k);
     q += k;
-    memcpy((uint8_t *)&ws + WS_STATE_AT, q, WS_STATE_SIZE);
-    q += WS_STATE_SIZE;
+    memcpy(&ws, q, WS_STATE_1);
+    q += WS_STATE_1;
+    memcpy((uint8_t *)&ws + WS_STATE_2, q, WS_STATE_N2);
+    q += WS_STATE_N2;
     memcpy(sram, q, sizeof sram);
     memcpy(eep, q + sizeof sram, sizeof eep);
     ws_remap();

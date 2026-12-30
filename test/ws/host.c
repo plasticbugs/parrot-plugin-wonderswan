@@ -221,10 +221,14 @@ int main(int argc, char **argv) {
         uint32_t k;
         const void *snd = ws_snd_state(&k);
         fwrite(snd, 1, k, o);
-        fwrite((const uint8_t *)&ws + WS_STATE_AT, 1, WS_STATE_SIZE, o);
+        fwrite(&ws, 1, WS_STATE_1, o);
+        fwrite((const uint8_t *)&ws + WS_STATE_2, 1, WS_STATE_N2, o);
         fwrite(sram, 1, 0x8000, o);
         fwrite(eep, 1, sizeof eep, o);
         fclose(o);
+        char name[1000];                                // and a cartridge RAM too big for the cart's own RAM
+        snprintf(name, sizeof name, "%s.sram", statef);
+        if (ws.sram && ws.sram_mask >= 0x8000 && (o = fopen(name, "wb"))) fwrite(sram, 1, ws.sram_mask + 1, o), fclose(o);
     }
     if (dump) fclose(dump);
     if (pix) fclose(pix), mc_pix_rot(pixf, 0, 0, 0);

@@ -18,9 +18,12 @@ void WS_HOT ws_remap(void) {
     ws.page[0] = ws.iram;
     ws.page[1] = ws.sram ? ws.sram + ((uint32_t)P[0xC1] << 16 & ws.sram_mask) - 0x10000 : none - 0x10000;
     if (ws.wwitch && P[0xCE] & 1) ws.page[1] = ws.rom + ((uint32_t)P[0xC1] << 16 & ws.rom_mask) - 0x10000;
+    ws.sram_win = !ws.sram || (ws.wwitch && P[0xCE] & 1) ? 0 : ws.sram_mask < 0xFFFF ? ws.sram_mask + 1 : 0x10000;
+    ws.sram_w = (uint8_t *)(uintptr_t)ws.page[1];
     ws.page[2] = ws.rom + ((uint32_t)P[0xC2] << 16 & ws.rom_mask) - 0x20000;
     ws.page[3] = ws.rom + ((uint32_t)P[0xC3] << 16 & ws.rom_mask) - 0x30000;
     for (uint32_t p = 4; p < 16; p++) ws.page[p] = ws.rom + (((uint32_t)P[0xC0] << 20 | p << 16) & ws.rom_mask) - (p << 16);
+    ws.page[16] = ws.iram - 0x100000;
     ws.pal_new = 1;
     if (ws.boot && !(P[0xA0] & 1)) ws.page[15] = ws.boot - 0xF0000;
 }
@@ -60,6 +63,13 @@ static void __attribute__((noinline)) flash_write(uint32_t a, uint32_t v) {
 }
 
 void WS_HOT ws_write_slow(uint32_t a, uint32_t v) {
+    if (a >= 0x100000) {                                // past the end: the internal RAM again
+        a -= 0x100000;
+        if (a < ws.iram_top) {
+            ws.iram[a] = (uint8_t)v;
+            return;
+        }
+    }
     if (a >= 0x20000) return;                           // ROM
     if (a < 0x10000) {                                  // the Color's palettes, or no RAM there
         if (a < WS_PALS || !ws.color) return;
@@ -76,8 +86,6 @@ void WS_HOT ws_write_slow(uint32_t a, uint32_t v) {
     if (ws.sram[at] == (uint8_t)v) return;
     ws.sram[at] = (uint8_t)v;
     ws.sram_dirty = 1;
-    if (at < ws.sram_lo) ws.sram_lo = at;
-    if (at > ws.sram_hi) ws.sram_hi = at;
 }
 
 // ---- interrupts ---------------------------------------------------------------------------
@@ -458,8 +466,6 @@ void ws_reset(void) {
     memset(ws.port, 0, sizeof ws.port);
     ws.iram_top = ws.color ? WS_PALS : 0x4000;
     P[0xC0] = P[0xC1] = P[0xC2] = P[0xC3] = 0xFF;
-    ws.sram_lo = ~0u;
-    ws.sram_hi = 0;
     ws_flags_set(0xF002);
     memset(ws.r.w, 0, sizeof ws.r.w);
     memset(ws.s, 0, sizeof ws.s);
