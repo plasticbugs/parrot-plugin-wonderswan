@@ -92,7 +92,9 @@ static inline void lfsr_step(void) {
     S.noise = (1 ^ S.lfsr >> 7 ^ S.lfsr >> TAP[P[0x8E] & 7]) & 1;
     S.lfsr = (S.lfsr << 1 | S.noise) & 0xFFFF;
 }
-static uint32_t WS_HOT run_noise(int32_t n) {
+// Channel 4 as noise, or as its wave while the noise's register counts
+// (games read it for random numbers).
+static uint32_t WS_HOT run_noise(int32_t n, bool tone) {
     chan_t *const c = &S.ch[3];
     int32_t period = 2048 - (int32_t)freq(3);
     if (period < 8) period = 8;                         // (faster is only quieter)
@@ -101,7 +103,12 @@ static uint32_t WS_HOT run_noise(int32_t n) {
         sum += c->v * (uint32_t)c->left;
         n -= c->left;
         c->left = period;
-        c->v = S.noise ? 15 : 0;
+        if (tone) {
+            c->v = wave(3, c->i);
+            c->i = (c->i + 1) & 31;
+        } else {
+            c->v = S.noise ? 15 : 0;
+        }
         if (P[0x8E] & 0x10) lfsr_step();
     }
     c->left -= n;
@@ -141,7 +148,7 @@ static void WS_HOT run(int32_t n) {
     if (quiet) {                                        // the sweep's pitch and the noise's register go on
         if (P[0x91] & 0x09) {
             if ((on & 0x44) == 0x44) sweep(n);
-            if ((on & 0x88) == 0x88 && P[0x8E] & 0x10) (void)run_noise(n);
+            if (on & 8 && P[0x8E] & 0x10) (void)run_noise(n, !(on & 0x80));
         }
         return;
     }
@@ -164,7 +171,7 @@ static void WS_HOT run(int32_t n) {
                 a += run_wave(2, k) * vol(2);
                 if (on & 0x40) sweep(k);
             }
-            if (on & 8) a += (on & 0x80 ? run_noise(k) : run_wave(3, k)) * vol(3);
+            if (on & 8) a += (on & 0x80 || P[0x8E] & 0x10 ? run_noise(k, !(on & 0x80)) : run_wave(3, k)) * vol(3);
             S.acc += (int32_t)a;
             if (P[0x6A] & 0x80) S.acc += hyper() * k;
         }

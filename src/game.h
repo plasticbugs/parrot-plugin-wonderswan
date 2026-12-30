@@ -13,7 +13,7 @@
 #define GAME_LIST_US 16860          // a list's time on the console
 
 typedef struct {
-    uint32_t lists, frames, pictures;   // lists made, the WonderSwan's frames, pictures given
+    uint32_t lists, frames, drawn, pictures; // lists made, the WonderSwan's frames, pictures drawn, and those that changed
     uint32_t base_us;                   // a list's work without pictures, lately
     uint32_t worst_us;                  // the longest list
     uint32_t draw_us, band_us;          // what a picture's lines take, and a band of cells

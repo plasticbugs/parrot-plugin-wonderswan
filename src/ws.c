@@ -73,7 +73,7 @@ void WS_HOT ws_write_slow(uint32_t a, uint32_t v) {
     }
     if (a >= 0x20000) return;                           // ROM
     if (a < 0x10000) {                                  // the Color's palettes, or no RAM there
-        if (a < WS_PALS || !ws.color) return;
+        if (a < WS_PALS || !ws.color || !(P[0x60] & 0x80)) return;    // (the palettes: only in a Color mode)
         ws.iram[a] = (uint8_t)v;
         ws.pal_new = 1;
         return;

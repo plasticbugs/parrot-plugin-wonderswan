@@ -95,6 +95,7 @@ size_t WS_HOT game_list(uint8_t *out, uint32_t deadline) {
                 view_drawn();
                 drawing = false;
                 since = 0;
+                g->drawn++;
                 g->pictures += view_waits();
             }
             const uint32_t us = game_us() - a;

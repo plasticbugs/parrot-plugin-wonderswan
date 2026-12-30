@@ -193,7 +193,10 @@ int main(int argc, char **argv) {
                 else hy = 1u << (k & 3);
             }
         }
-        ws_keys((uint16_t)(hy | hx << 4 | hb << 8));
+        // (MAME turns both pads with a sideways game's screen)
+        const bool turn = WS_MAME && ws.vertical;
+        const uint32_t ky = turn ? (hy << 1 | hy >> 3) & 15 : hy, kx = turn ? (hx << 1 | hx >> 3) & 15 : hx;
+        ws_keys((uint16_t)(ky | kx << 4 | hb << 8));
         if (dump) {
             mc_begin(dump, "WSWN", f);
             mc_bytes(dump, ws.iram, 0x4000);

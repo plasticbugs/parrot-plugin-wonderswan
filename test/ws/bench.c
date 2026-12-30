@@ -24,7 +24,7 @@
 #define BENCH_SAMPLES 1
 #endif
 uint8_t bench_state[110000] = {1};
-uint32_t pictures, frames, bench_idle, forced, draw_us, band_us, base_us, bench_late;
+uint32_t pictures, drawn, frames, bench_idle, forced, draw_us, band_us, base_us, bench_late;
 static uint8_t list[NESCV_LIST_MAX];
 #ifndef BENCH_SRAM
 #define BENCH_SRAM 0
@@ -64,7 +64,7 @@ int main(void) {
         extern uint32_t bench_wait;
         const int32_t ahead = (int32_t)(deadline - now) - 2 * GAME_LIST_US;
         if (ahead > 0) bench_wait += (uint32_t)ahead, deadline -= (uint32_t)ahead;
-        pictures = game_stats.pictures, frames = game_stats.frames, forced = game_stats.forced;
+        pictures = game_stats.pictures, drawn = game_stats.drawn, frames = game_stats.frames, forced = game_stats.forced;
         draw_us = game_stats.draw_us, band_us = game_stats.band_us, base_us = game_stats.base_us;
         bench_idle = ws.idle;
         bench_mark();
