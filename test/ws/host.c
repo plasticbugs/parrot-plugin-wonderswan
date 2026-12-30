@@ -181,7 +181,9 @@ int main(int argc, char **argv) {
                 if (!strcmp(s.ev[i].name, "buttons")) hb = s.ev[i].value & 14;
             }
         if (mash >= 0 && f > 200) {                     // keys by a rule: Start and A often, the directions now and then
-            const uint32_t t = f / 12 * 2654435761u + (uint32_t)mash * 97u, k = t >> 24;
+            uint32_t t = (f / 12 + (uint32_t)mash * 7919u) * 2654435761u;
+            t = (t ^ t >> 15) * 2246822519u;
+            const uint32_t k = t >> 24;
             hb = hx = hy = 0;
             if (f % 12 < 6) {
                 if (k < 70) hb = 2;
@@ -194,7 +196,10 @@ int main(int argc, char **argv) {
         ws_keys((uint16_t)(hy | hx << 4 | hb << 8));
         if (dump) {
             mc_begin(dump, "WSWN", f);
-            mc_bytes(dump, ws.iram, 0x10000);
+            mc_bytes(dump, ws.iram, 0x4000);
+            static uint8_t none[0xC000];                // (MAME reads 90 here until the Color's part is on)
+            memset(none, 0x90, sizeof none);
+            mc_bytes(dump, ws.port[0x60] & 0x80 ? ws.iram + 0x4000 : none, 0xC000);
             const uint16_t rg[14] = {ws.ip, ws.s[CS], ws.s[DS], ws.s[ES], ws.s[SS], ws.r.w[SP], ws.r.w[AX], ws.r.w[BX], ws.r.w[CX],
                                      ws.r.w[DX], ws.r.w[BP], ws.r.w[SI], ws.r.w[DI], (uint16_t)ws_flags()};
             mc_bytes(dump, rg, sizeof rg);

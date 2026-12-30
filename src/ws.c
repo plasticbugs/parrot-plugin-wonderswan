@@ -89,9 +89,25 @@ static inline void irq_raise(uint32_t bit) {
     }
 }
 
+// the keys of the groups that port B5 asks for
+static uint32_t key_lines(void) {
+    const uint32_t s = P[0xB5];
+    uint32_t k = 0;
+    if (s & 0x10) k |= ws.keys & 15;
+    if (s & 0x20) k |= ws.keys >> 4 & 15;
+    if (s & 0x40) k |= ws.keys >> 8 & 15;
+    return k;
+}
+// a line that goes up asks for the key interrupt: a key pressed, or a held
+// one's group asked for (MAME 0.288 never does)
+static void key_irq(uint32_t was) {
+    if (key_lines() & ~was && !WS_MAME) irq_raise(WS_INT_KEY);
+}
+
 void ws_keys(uint16_t keys) {
-    if (keys & ~ws.keys) irq_raise(WS_INT_KEY);
+    const uint32_t was = key_lines();
     ws.keys = keys;
+    key_irq(was);
 }
 
 // ---- the EEPROMs --------------------------------------------------------------------------
@@ -214,14 +230,7 @@ uint8_t WS_HOT ws_in(uint32_t p) {
     }
     case 0xB1: return 0xFF;
     case 0xB3: return P[0xB3] & 0x80 ? (uint8_t)((P[0xB3] & 0xC0) | 4) : (uint8_t)(P[0xB3] & 0xC0);
-    case 0xB5: {
-        const uint32_t s = P[0xB5] & 0x70;
-        uint32_t k = 0;
-        if (s & 0x10) k |= ws.keys & 15;
-        if (s & 0x20) k |= ws.keys >> 4 & 15;
-        if (s & 0x40) k |= ws.keys >> 8 & 15;
-        return (uint8_t)(s | k);
-    }
+    case 0xB5: return (uint8_t)((P[0xB5] & 0x70) | key_lines());
     case 0xB7: return 0;
     case 0xBA: return (uint8_t)ws.ieep_data;
     case 0xBB: return (uint8_t)(ws.ieep_data >> 8);
@@ -277,6 +286,13 @@ void WS_HOT ws_out(uint32_t p, uint8_t v) {
         if (v & 0x80) irq_raise(WS_INT_TX);
         break;
     case 0xB4: P[0xB4] = was; break;
+    case 0xB5: {
+        P[0xB5] = was;
+        const uint32_t lines = key_lines();
+        P[0xB5] = v;
+        key_irq(lines);
+        break;
+    }
     case 0xB6:
         P[0xB4] &= (uint8_t)~v;
         if (P[0xB3] & 0x80) irq_raise(WS_INT_TX);

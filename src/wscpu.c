@@ -856,7 +856,7 @@ after_out:
             uint32_t src = SEGA(DS, si), dst = (c->base[ES] + di) & 0xFFFFF;
             const int32_t e = each + (w ? (int32_t)((dst & 1) + (k == 0xA4 ? src & 1 : 0)) : 0);
             uint32_t go = (uint32_t)((left + e - 1) / e);
-            if (go > n) go = n;
+            if (go > n || WS_MAME) go = n;              // (MAME's runs to its end whatever waits)
             const uint32_t bytes = go << w;
             if (dst + bytes <= c->iram_top && di + bytes <= 0x10000 &&
                 (k == 0xAA || (si + bytes <= 0x10000 && (src & 0xFFFF) + bytes <= 0x10000))) {
@@ -877,7 +877,7 @@ after_out:
                 goto rep_done;
             }
         }
-        while (n && left > 0) {
+        while (n && (left > 0 || WS_MAME)) {
             left -= each;
             const uint32_t sa = SEGA(DS, si), da = (c->base[ES] + di) & 0xFFFFF;
             switch (k) {
