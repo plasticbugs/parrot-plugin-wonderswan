@@ -25,4 +25,8 @@ void view_line(int y);                      // the machine's line y as it is now
 void view_drawn(void);                      // all 144 are in
 bool view_waits(void);                      // a drawn picture has bands to give
 void view_band(void);                       // one of them (nescv_wants_picture() must be true)
-const uint8_t *view_pixels(void);           // the picture, 224 x 144 of the console's colours
+
+// A band's pixels on their way into the encoder: whoever gives it one (the
+// view, or a page) makes it here.
+#define BAND_BUF 2880
+extern uint32_t band_buf[BAND_BUF / 4];

@@ -39,6 +39,7 @@ int main(void) {
     ws_vid_init();
     ws_open((const uint8_t *)0x11000000, BENCH_ROM, BENCH_SRAM ? (uint8_t *)0x11000000 + BENCH_ROM : sram, BENCH_SRAM ? BENCH_SRAM : sizeof sram, eep, true);   // (a big one is in the PSRAM, after the ROM)
     ws_reset();
+    game_first();
     game_start(BENCH_VIEW, BENCH_SAMPLES);
     uint32_t k;
     void *const snd = ws_snd_state(&k);

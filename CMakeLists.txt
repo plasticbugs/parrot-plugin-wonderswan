@@ -17,8 +17,24 @@ set(BUILD_EPOCH 1798588800)
 set(CMAKE_C_COMPILER_LAUNCHER ${CMAKE_COMMAND} -E env SOURCE_DATE_EPOCH=${BUILD_EPOCH})
 set(CMAKE_CXX_COMPILER_LAUNCHER ${CMAKE_COMMAND} -E env SOURCE_DATE_EPOCH=${BUILD_EPOCH})
 
-add_executable(wonderswan src/main.c)
-parrotcart_frames(wonderswan)           # a whole picture every TV frame: the frame kernel
+add_executable(wonderswan src/main.c src/game.c src/view.c src/tones.c src/page.c src/card.c src/load.c
+               src/ws.c src/wscpu.c src/wsops.c src/wsvid.c src/wssnd.c src/wscolor.c
+               lib/nescv/nescv.c lib/arcade/arclist.c lib/arcade/arcdac.c lib/scalen/scalen.c lib/scalen/scfit.c)
+parrotcart_frames(wonderswan BACK_TO_BACK)      # lists with samples run one straight after another
+target_include_directories(wonderswan PRIVATE src)
+target_compile_definitions(wonderswan PRIVATE NESCV_PCM NESCV_FAST_KEYS NESCV_MEMO_BITS=10
+                           PICO_PRINTF_SUPPORT_FLOAT=0 PICO_PRINTF_SUPPORT_EXPONENTIAL=0)
+
+# The machine and the picture for speed, the rest for size. wsops.c is the
+# CPU's instructions, and has five registers more to itself (src/wsops.c
+# says why that is safe). -fno-if-conversion2: the CPU emulator that the
+# timings are taken with (tools/armcount) can't run what it makes.
+set(FAST -O3 -fno-data-sections -fno-if-conversion2)
+set_source_files_properties(src/ws.c src/wscpu.c src/wsvid.c src/wssnd.c src/view.c src/game.c lib/nescv/nescv.c
+                            PROPERTIES COMPILE_OPTIONS "${FAST}")
+set_source_files_properties(src/wsops.c PROPERTIES COMPILE_OPTIONS
+                            "${FAST};-fcall-used-r4;-fcall-used-r5;-fcall-used-r6;-fcall-used-r8;-fcall-used-r9")
+set_source_files_properties(src/main.c src/card.c src/page.c src/load.c src/wscolor.c PROPERTIES COMPILE_OPTIONS "-Os")
 
 # The features (docs/features.md). Each one links its code, sets up the
 # USB port with only what it needs, and puts its flag in the .CVP's USES:

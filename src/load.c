@@ -22,14 +22,28 @@ uint32_t load_crc(uint32_t crc, const uint8_t *p, uint32_t n) {
 }
 
 // ---- the file, byte by byte -----------------------------------------------------------------
-static struct {
+typedef struct {
     load_read_fn read;
     load_tick_fn tick;
     uint32_t size, at, have;        // the file's bytes; the next one; the sector in buf + 1
     uint32_t from, span;            // what the progress is of
     bool bad;                       // a read failed, or it went past the end
     uint8_t buf[512];
-} F;
+} file_t;
+#define FAST 9
+typedef struct {
+    uint16_t count[16], sym[288];
+    uint16_t fast[1 << FAST];       // symbol << 4 | length, for the codes up to FAST bits
+} huff_t;
+typedef struct {
+    file_t file;
+    huff_t lit, dist;
+} work_t;
+_Static_assert(sizeof(work_t) <= LOAD_WORK, "load.h's LOAD_WORK");
+static work_t *W;
+#define F W->file
+#define LIT (&W->lit)
+#define DIST (&W->dist)
 
 static bool sector_of(uint32_t at) {
     const uint32_t k = at >> 9;
@@ -57,12 +71,6 @@ static uint32_t le(int n) {
 }
 
 // ---- inflate ------------------------------------------------------------------------------
-#define FAST 9
-typedef struct {
-    uint16_t count[16], sym[288];
-    uint16_t fast[1 << FAST];       // symbol << 4 | length, for the codes up to FAST bits
-} huff_t;
-static huff_t lit, dist;
 static uint32_t bitbuf, bits;
 
 static inline void need(uint32_t n) {
@@ -150,18 +158,18 @@ static bool inflate(uint8_t *out, uint32_t n) {
             memset(len + 144, 9, 112);
             memset(len + 256, 7, 24);
             memset(len + 280, 8, 8);
-            huff_make(&lit, len, 288);
+            huff_make(LIT, len, 288);
             memset(len, 5, 30);
-            huff_make(&dist, len, 30);
+            huff_make(DIST, len, 30);
         } else {
             static const uint8_t ORDER[19] = {16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15};
             const uint32_t nl = take(5) + 257, nd = take(5) + 1, nc = take(4) + 4;
             if (nl > 286 || nd > 30) return false;
             memset(len, 0, 19);
             for (uint32_t i = 0; i < nc; i++) len[ORDER[i]] = (uint8_t)take(3);
-            if (!huff_make(&lit, len, 19)) return false;
+            if (!huff_make(LIT, len, 19)) return false;
             for (uint32_t i = 0; i < nl + nd;) {
-                const int32_t s = huff_get(&lit);
+                const int32_t s = huff_get(LIT);
                 if (s < 0) return false;
                 if (s < 16) {
                     len[i++] = (uint8_t)s;
@@ -175,10 +183,10 @@ static bool inflate(uint8_t *out, uint32_t n) {
             }
             uint8_t d[32];
             memcpy(d, len + nl, nd);
-            if (!len[256] || !huff_make(&lit, len, nl) || !huff_make(&dist, d, nd)) return false;
+            if (!len[256] || !huff_make(LIT, len, nl) || !huff_make(DIST, d, nd)) return false;
         }
         for (;;) {
-            const int32_t s = huff_get(&lit);
+            const int32_t s = huff_get(LIT);
             if (s < 0 || F.bad) return false;
             if (s < 256) {
                 if (at >= n) return false;
@@ -188,7 +196,7 @@ static bool inflate(uint8_t *out, uint32_t n) {
             if (s == 256) break;
             if (s > 285) return false;
             uint32_t k = LBASE[s - 257] + take(LMORE[s - 257]);
-            const int32_t ds = huff_get(&dist);
+            const int32_t ds = huff_get(DIST);
             if (ds < 0 || ds > 29) return false;
             const uint32_t back = DBASE[ds] + take(DMORE[ds]);
             if (back > at || k > n - at) return false;
@@ -215,7 +223,8 @@ static uint32_t room_for(uint32_t size, uint32_t max) {
     return r;
 }
 
-load_result_t load_game(const char *name, uint32_t file_size, uint8_t *to, uint32_t max, load_read_fn read, load_tick_fn tick, load_game_t *g) {
+load_result_t load_game(const char *name, uint32_t file_size, uint8_t *to, uint32_t max, load_read_fn read, load_tick_fn tick, void *work, load_game_t *g) {
+    W = work;
     memset(&F, 0, sizeof F);
     memset(g, 0, sizeof *g);
     F.read = read;

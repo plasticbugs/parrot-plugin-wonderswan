@@ -14,8 +14,9 @@ int main(int argc, char **argv) {
         if (!(f = fopen(argv[i], "rb"))) return 1;
         fseek(f, 0, SEEK_END);
         const uint32_t n = (uint32_t)ftell(f);
+        static uint32_t work[LOAD_WORK / 4];
         load_game_t g;
-        const load_result_t r = load_game(argv[i], n, m, 8 << 20, rd, tick, &g);
+        const load_result_t r = load_game(argv[i], n, m, 8 << 20, rd, tick, work, &g);
         if (r != LOAD_OK) bad++;
         printf("%d size %u room %u mono %d crc %08X %s\n", r, g.size, g.room, g.mono, g.crc, r == LOAD_OK ? "" : argv[i]);
         fclose(f);

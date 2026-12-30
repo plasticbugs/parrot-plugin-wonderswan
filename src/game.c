@@ -21,10 +21,32 @@ static int after;                   // lists still to make on the way from sampl
 static uint32_t since;              // lists since a picture was given
 static uint32_t owed_q8;            // the tones' lists: cycles still to run, in 1/256ths
 
+nescv_t *game_encoder(void) { return &enc; }
+void game_first(void) { nescv_init(&enc); }
+
 void game_view(int mode) {
     drawing = false;
-    nescv_init(&enc);
     view_start(&enc, mode);
+}
+
+// ---- the plugin's own pages -----------------------------------------------------------------
+void game_pause(void) {
+    drawing = false;
+    if (samples) after = 2;
+}
+size_t game_page_list(uint8_t *out) {
+    static const uint8_t quiet[4] = {0x9F, 0xBF, 0xDF, 0xFF};
+    if (after) {
+        after--;
+        return arc_list_after(out, quiet, sizeof quiet);
+    }
+    return nescv_tv_frame(&enc, quiet, sizeof quiet, out);
+}
+void game_resume(void) {
+    since = STUCK;
+    game_view(view_mode());
+    game_sound(samples);
+    after = 0;
 }
 
 void game_sound(bool on) {

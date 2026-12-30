@@ -21,6 +21,9 @@ typedef struct {
     uint32_t crc;                   // its CRC-32
 } load_game_t;
 
+#define LOAD_WORK 4096
+// work: LOAD_WORK bytes, a multiple of 4 its address, for the time it takes.
 // name: the file's. to: room for max bytes (a power of two).
-load_result_t load_game(const char *name, uint32_t file_size, uint8_t *to, uint32_t max, load_read_fn read, load_tick_fn tick, load_game_t *g);
+load_result_t load_game(const char *name, uint32_t file_size, uint8_t *to, uint32_t max, load_read_fn read, load_tick_fn tick, void *work,
+                        load_game_t *g);
 uint32_t load_crc(uint32_t crc, const uint8_t *p, uint32_t n);      // CRC-32, 0 to start

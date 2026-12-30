@@ -17,14 +17,18 @@ static struct {
     uint64_t index;
     scfit_squeeze_t sq;
 } V;
-static uint32_t fb32[WS_W * WS_H / 4];
+// The picture, 4 bits a pixel to save 16 KB: a word has 8 pixels, the first 4
+// in its bytes' low halves and the next 4 in the high ones.
+#define ROW (WS_W / 8)
+#define LOW 0x0F0F0F0Fu
+static uint32_t fb32[ROW * WS_H];
+uint32_t band_buf[BAND_BUF / 4];
 static uint32_t row_new[WS_H / 8];                      // not 0: the band of 8 lines changed
 static uint32_t col_new[WS_W / 4];                      // not 0: the 4 columns changed
 static const uint8_t black[256] __attribute__((aligned(4))) = {
 #define B16 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1
     B16, B16, B16, B16, B16, B16, B16, B16, B16, B16, B16, B16, B16, B16, B16, B16};
 
-const uint8_t *view_pixels(void) { return (const uint8_t *)fb32; }
 int view_mode(void) { return V.mode; }
 
 void view_start(nescv_t *enc, int mode) {
@@ -34,7 +38,7 @@ void view_start(nescv_t *enc, int mode) {
     V.ready = false;
     V.all = true;
     V.todo = 0;
-    memset(fb32, 1, sizeof fb32);
+    memset(fb32, 0x11, sizeof fb32);
     memset(row_new, 0, sizeof row_new);
     memset(col_new, 0, sizeof col_new);
     scfit_squeeze_init(&V.sq, WS_W, 192, 0, 0);
@@ -47,22 +51,22 @@ bool view_waits(void) { return V.ready; }
 void WS_HOT view_line(int y) {
     static uint32_t line[WS_W / 4];
     ws_draw_line(y, (uint8_t *)line);
-    uint32_t *to = fb32 + y * (WS_W / 4);
+    uint32_t *to = fb32 + y * ROW;
     const uint32_t *from = line;
     if (V.mode == VIEW_UPRIGHT) {
         uint32_t d = 0;
-        for (uint32_t i = WS_W / 8; i; i--, to += 2, from += 2) {
-            const uint32_t a = from[0], b = from[1];
-            d |= (a ^ to[0]) | (b ^ to[1]);
-            to[0] = a;
-            to[1] = b;
+        for (uint32_t i = ROW; i; i--, from += 2) {
+            const uint32_t a = from[0] | from[1] << 4;
+            d |= a ^ *to;
+            *to++ = a;
         }
         row_new[y >> 3] |= d;
     } else {
-        for (uint32_t i = 0; i < WS_W / 4; i++) {
-            const uint32_t a = from[i], d = a ^ to[i];
+        for (uint32_t i = 0; i < ROW; i++) {
+            const uint32_t a = from[2 * i] | from[2 * i + 1] << 4, d = a ^ to[i];
             if (d) {
-                col_new[i] |= d;
+                col_new[2 * i] |= d & LOW;
+                col_new[2 * i + 1] |= d & ~LOW;
                 to[i] = a;
             }
         }
@@ -102,17 +106,19 @@ void view_drawn(void) {
 }
 
 static void WS_HOT turned(int b) {
-    static uint8_t win[12][WS_H] __attribute__((aligned(4))), out[8][WS_H] __attribute__((aligned(4)));
+    uint8_t (*const win)[WS_H] = (uint8_t (*)[WS_H])band_buf, (*const out)[WS_H] = win + 12;
+    _Static_assert(BAND_BUF >= 20 * WS_H && BAND_BUF >= 8 * WS_W, "a band");
     int lo, hi;
     band_src(b, &lo, &hi);
     for (int s = lo; s <= hi; s++) {
-        const uint8_t *from = view_pixels() + (WS_W - 1 - s);
+        const uint32_t x = (uint32_t)(WS_W - 1 - s), half = x & 4;
+        const uint8_t *from = (const uint8_t *)(fb32 + (x >> 3)) + (x & 3);
         uint8_t *to = win[s - lo];
-        for (uint32_t n = WS_H / 4; n; n--, from += 4 * WS_W, to += 4) {
-            to[0] = from[0];
-            to[1] = from[WS_W];
-            to[2] = from[2 * WS_W];
-            to[3] = from[3 * WS_W];
+        for (uint32_t n = WS_H / 4; n; n--, from += 4 * WS_W / 2, to += 4) {
+            to[0] = from[0] >> half & 15;
+            to[1] = from[WS_W / 2] >> half & 15;
+            to[2] = from[WS_W] >> half & 15;
+            to[3] = from[3 * WS_W / 2] >> half & 15;
         }
     }
     const uint8_t *px = &win[0][0];
@@ -132,7 +138,14 @@ void WS_HOT view_band(void) {
         if (b < 3 || b >= 21) {
             nescv_band_cols(V.enc, b, black, 0, NULL, 0, 32);
         } else {
-            nescv_band_cols(V.enc, b, view_pixels() + (b - 3) * 8 * WS_W - 16, WS_W, NULL, 2, 30);
+            const uint32_t *from = fb32 + (b - 3) * 8 * ROW;
+            uint32_t *to = band_buf + 4;
+            for (uint32_t n = 8 * ROW; n; n--, to += 2) {
+                const uint32_t a = *from++;
+                to[0] = a & LOW;
+                to[1] = a >> 4 & LOW;
+            }
+            nescv_band_cols(V.enc, b, (const uint8_t *)band_buf, WS_W, NULL, 2, 30);
             if (V.all) {
                 nescv_band_cols(V.enc, b, black, 0, NULL, 0, 2);
                 nescv_band_cols(V.enc, b, black, 0, NULL, 30, 32);
